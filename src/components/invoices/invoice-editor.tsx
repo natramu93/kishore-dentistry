@@ -70,6 +70,7 @@ export function InvoiceEditor({
   initialVersion,
   primaryTreatmentId,
   leadId,
+  branchId,
   treatmentCatalog,
   treatmentOptions,
   initialItems,
@@ -89,6 +90,7 @@ export function InvoiceEditor({
   initialVersion?: number;
   primaryTreatmentId?: string | null;
   leadId: string;
+  branchId?: string;
   treatmentCatalog: EligibleInvoiceTreatment[];
   treatmentOptions: InvoiceCatalogTreatment[];
   initialItems: CodedInvoiceItem[];
@@ -304,6 +306,7 @@ export function InvoiceEditor({
       if (mode === "create") {
         const result = await createInvoiceAction({
           lead_id: leadId,
+          ...(branchId && { branch_id: branchId }),
           invoice_date: invoiceDate,
           consulting_doctor_name: consultingDoctor,
           tax_rate: taxRate,

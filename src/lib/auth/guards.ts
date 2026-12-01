@@ -91,6 +91,20 @@ export function canReadLead(
   return lead.assignee_id === ctx.userId || lead.assignee_id === null;
 }
 
+/** Patient history may be shared across centers; workflow and write access are not. */
+export function canReadSharedPatientHistory(ctx: AuthContext): boolean {
+  return ctx.role === "admin" || (hasRole(ctx.role, BUSINESS_ROLES) && ctx.branchIds.length > 0);
+}
+
+export function canCreateCrossBranchRecord(ctx: AuthContext, homeBranchId: string, recordBranchId: string): boolean {
+  return canReadSharedPatientHistory(ctx) && homeBranchId !== recordBranchId && canAccessBranch(ctx, recordBranchId);
+}
+
+export function canManageInvoiceRecord(ctx: AuthContext, invoice: ScopedLead, homeBranchId: string): boolean {
+  return ctx.role === "admin" || (invoice.branch_id === homeBranchId && canReadInvoice(ctx, invoice)
+    && (ctx.role !== "front_office" || invoice.assignee_id === ctx.userId));
+}
+
 /** Invoice policy mirrors lead scope and explicitly excludes doctor accounts. */
 export function canReadInvoice(ctx: AuthContext, invoice: ScopedLead): boolean {
   if (!hasRole(ctx.role, BUSINESS_ROLES)) return false;

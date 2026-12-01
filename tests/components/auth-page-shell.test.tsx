@@ -3,6 +3,7 @@ import axe, { type AxeResults } from "axe-core";
 import { cleanup, render, screen } from "@testing-library/react";
 import { AuthPageShell } from "@/components/auth/auth-page-shell";
 import { TIRUPUR_CLINIC } from "@/lib/clinic";
+import { CLINIC_LOGO_PATH } from "@/lib/brand-assets";
 
 afterEach(cleanup);
 
@@ -57,7 +58,7 @@ describe("AuthPageShell", () => {
     );
 
     const logo = screen.getByRole("img", { name: TIRUPUR_CLINIC.brandName });
-    expect(logo).toHaveAttribute("src", expect.stringContaining("logo-on-navy"));
+    expect(logo).toHaveAttribute("src", CLINIC_LOGO_PATH);
 
     await expectNoSemanticViolations(container);
   });

@@ -1,5 +1,5 @@
 import { LoginForm } from "./login-form";
-import { BrandWordmark } from "@/components/brand";
+import { BrandLogo } from "@/components/brand";
 import { TIRUPUR_CLINIC } from "@/lib/clinic";
 import { ShieldCheck } from "lucide-react";
 
@@ -21,7 +21,7 @@ export default async function LoginPage({
       >
         <div className="mx-auto w-full max-w-2xl text-white lg:mx-0">
           <div className="inline-flex rounded-2xl bg-white/5 p-2.5 ring-1 ring-white/20 sm:p-3">
-            <BrandWordmark className="h-10 w-auto sm:h-14 lg:h-16" />
+            <BrandLogo className="size-24 sm:size-32 lg:size-40" preload />
           </div>
           <p className="mt-6 text-xs font-semibold tracking-[0.18em] text-gold uppercase sm:mt-8 sm:text-sm">
             {TIRUPUR_CLINIC.brandName} · Tirupur

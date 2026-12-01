@@ -253,7 +253,7 @@ export type CaseSheet = Timestamps & {
   id: string;
   lead_id: string;
   branch_id: string;
-  appointment_id: string;
+  appointment_id: string | null;
   doctor_id: string;
   visit_at: string;
   chief_complaint: string | null;
@@ -285,7 +285,7 @@ export type ToothAssessment = Timestamps & {
   case_sheet_id: string;
   lead_id: string;
   branch_id: string;
-  appointment_id: string;
+  appointment_id: string | null;
   doctor_id: string;
   tooth_number: string;
   tooth_state: ToothState;
@@ -329,7 +329,7 @@ export type PrescriptionItem = Timestamps & {
   case_sheet_id: string;
   lead_id: string;
   branch_id: string;
-  appointment_id: string;
+  appointment_id: string | null;
   doctor_id: string;
   line_number: number;
   medicine_name: string;
@@ -1070,6 +1070,10 @@ export type Database = {
         };
         Returns: CaseSheet;
       };
+      finalize_cross_branch_visit: {
+        Args: Omit<Database["crm"]["Functions"]["finalize_clinical_visit"]["Args"], "p_appointment_id"> & { p_branch_id: string };
+        Returns: CaseSheet;
+      };
       amend_clinical_visit: {
         Args: {
           p_case_sheet_id: string;
@@ -1117,6 +1121,10 @@ export type Database = {
           p_consulting_doctor_name: string;
           p_referring_doctor_name: string;
         };
+        Returns: Invoice;
+      };
+      create_cross_branch_invoice: {
+        Args: Database["crm"]["Functions"]["create_patient_invoice"]["Args"] & { p_invoice_date: string; p_branch_id: string };
         Returns: Invoice;
       };
       cancel_invoice: { Args: { p_invoice_id: string; p_actor: string; p_reason: string; p_expected_version?: number }; Returns: Invoice };

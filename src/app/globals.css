@@ -72,7 +72,7 @@
 }
 
 :root {
-  /* Color-managed samples from the supplied Dr. Kishor's Dentistry logo. */
+  /* Clinic palette for interface elements, separate from the original logo. */
   --brand-navy: #001a6b;
   --brand-blue: #003399;
   --brand-gold: #c0964f;
@@ -103,7 +103,6 @@
   --chart-4: #61749c;
   --chart-5: #8e6228;
   --radius: 0.625rem;
-  /* The opaque dark logo export sits on this exact navy. */
   --sidebar: var(--brand-navy);
   --sidebar-foreground: #ffffff;
   --sidebar-primary: var(--brand-blue);

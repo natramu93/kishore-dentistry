@@ -350,6 +350,7 @@ const localDateTimePattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/;
 export const caseSheetPayloadSchema = z.object({
   lead_id: z.string().uuid("Patient reference is invalid"),
   appointment_id: z.string().uuid("Appointment reference is invalid").nullable(),
+  branch_id: z.string().uuid("Treating branch is invalid").optional(),
   doctor_id: z.string().uuid("Select a doctor"),
   visit_at: z.string().regex(localDateTimePattern, "Enter a valid visit date and time"),
   chief_complaint: z.string().trim().min(1, "Chief complaint is required").max(2_000),

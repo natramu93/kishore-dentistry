@@ -1,17 +1,19 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getAuthContext } from "@/lib/auth/context";
+import { BrandLogo } from "@/components/brand";
+import { ReportPrintButton } from "@/components/reports/report-print-button";
 import { canViewReports } from "@/lib/auth/guards";
 import {
   getReportsData, getReportFilterOptions, defaultReportRange, type ReportRow,
 } from "@/data/reports";
 import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { clinicDayRange, clinicToday, formatINR } from "@/lib/tz";
+import { clinicDayRange, clinicToday, fmtDate, formatINR } from "@/lib/tz";
 import { formatInTimeZone } from "date-fns-tz";
 import { CLINIC_TZ } from "@/lib/tz";
 import { PAYMENT_METHODS, PAYMENT_LABELS, type CollectionRow } from "@/lib/reports/collections";
@@ -57,6 +59,8 @@ export default async function ReportsPage({
 
   const fromValue = params.from ?? toDateInputValue(fallback.from);
   const toValue = params.to ?? clinicToday();
+  const centerName = filterOptions.branches.find((branch) => branch.id === params.branch)?.name;
+  const doctorName = filterOptions.doctors.find((doctor) => doctor.id === params.doctor)?.full_name;
   const financeFilters: FinanceFilters = { from: fromValue, to: toValue, branch: params.branch || undefined, doctor: params.doctor || undefined };
   const qs = (overrides: Record<string, string | undefined>) => {
     const merged = { from: fromValue, to: toValue, branch: params.branch, doctor: params.doctor, ...overrides };
@@ -91,30 +95,38 @@ export default async function ReportsPage({
   }, {}));
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Reports</h1>
-        <p className="text-sm text-muted-foreground">
-          {ctx.role === "admin" ? "All branches" : "Your branches"} · Revenue follows the date on the payment receipt.
-          Treatment value is billed separately by invoice date, before discounts and tax.
-        </p>
+    <div className="space-y-5 print:[&_[data-slot=table-container]]:overflow-visible print:[&_table]:text-xs print:[&_thead_svg]:hidden print:[&_tr]:break-inside-avoid">
+      <div className="flex items-center gap-4 print:break-after-avoid">
+        <BrandLogo className="size-16" preload />
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Reports</h1>
+          <p className="text-sm text-muted-foreground">
+            {ctx.role === "admin" ? "All branches" : "Your branches"} · Revenue follows the date on the payment receipt.
+            Treatment value is billed separately by invoice date, before discounts and tax.
+          </p>
+          <p className="hidden pt-1 text-xs print:block">
+            {fmtDate(fromValue)} to {fmtDate(toValue)}
+            {centerName ? ` · Center: ${centerName}` : ""}
+            {doctorName ? ` · Doctor: ${doctorName}` : ""}
+          </p>
+        </div>
       </div>
 
-      <div className="flex justify-end">
-        <Button asChild variant="outline" size="sm">
-          <Link
-            href={exportHref}
-            prefetch={false}
-            aria-label="Download the filtered aggregate report as CSV"
-          >
-            <Download aria-hidden="true" className="h-4 w-4" />
-            Download CSV
-          </Link>
-        </Button>
+      <div className="flex flex-wrap justify-end gap-2 print:hidden">
+        <ReportPrintButton />
+        <Link
+          href={exportHref}
+          prefetch={false}
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+          aria-label="Download the filtered aggregate report as CSV"
+        >
+          <Download aria-hidden="true" className="h-4 w-4" />
+          Download CSV
+        </Link>
       </div>
 
       {/* Filters */}
-      <Card className="border-l-4 border-l-gold">
+      <Card className="border-l-4 border-l-gold print:hidden">
         <CardContent className="pt-5">
           <form className="flex flex-wrap items-end gap-3" action="/reports" method="get">
             <div className="space-y-1">
@@ -168,9 +180,7 @@ export default async function ReportsPage({
               </select>
             </div>
             <Button type="submit" variant="secondary" size="sm">Apply</Button>
-            <Button asChild variant="ghost" size="sm">
-              <Link href="/reports">Reset</Link>
-            </Button>
+            <Link href="/reports" className={buttonVariants({ variant: "ghost", size: "sm" })}>Reset</Link>
           </form>
 
           <div className="flex flex-wrap gap-2 mt-3">
@@ -182,9 +192,8 @@ export default async function ReportsPage({
             ].map((p) => {
               const range = defaultReportRange(p.days);
               return (
-                <Button key={p.days} asChild size="sm" variant="outline">
-                  <Link href={qs({ from: toDateInputValue(range.from), to: clinicToday() })}>{p.label}</Link>
-                </Button>
+                <Link key={p.days} href={qs({ from: toDateInputValue(range.from), to: clinicToday() })}
+                  className={buttonVariants({ variant: "outline", size: "sm" })}>{p.label}</Link>
               );
             })}
           </div>
@@ -205,8 +214,8 @@ export default async function ReportsPage({
         <CardContent className="pt-5">
           <h2 className="mb-1 text-base font-semibold">Invoice-based treatment value</h2>
           <p className="mb-4 text-sm text-muted-foreground">Includes direct and case-sheet invoices, including drafts; excludes opening balances, voided and archived invoices. Grouped by the invoice’s consulting doctor and line-item treatment/category. Uses invoice date, or issue/creation date for older invoices. Doctor and center filters apply. Missing details remain visible in unspecified groups.</p>
-          <Tabs defaultValue="invoice-doctor">
-            <TabsList className="mb-4 h-auto flex-wrap">
+          <Tabs defaultValue="invoice-doctor" className="print:block">
+            <TabsList className="mb-4 h-auto flex-wrap print:hidden">
               {(["doctor", "category", "treatment", "center", "day", "month"] as const).map((dimension) => <TabsTrigger key={dimension} value={`invoice-${dimension}`}>By {dimension === "day" ? "date" : dimension}</TabsTrigger>)}
             </TabsList>
             {(["doctor", "category", "treatment", "center", "day", "month"] as const).map((dimension) => <TabsContent key={dimension} value={`invoice-${dimension}`}><InvoiceValueTable rows={data.invoiceValues.rows.filter((row) => row.dimension === dimension)} dimension={dimension} /></TabsContent>)}
@@ -217,8 +226,8 @@ export default async function ReportsPage({
       <Card className="border-l-4 border-l-gold">
         <CardContent className="pt-5">
           <h2 className="mb-4 text-base font-semibold">Clinical and patient activity</h2>
-          <Tabs defaultValue="doctor">
-            <TabsList className="mb-4 flex-wrap h-auto">
+          <Tabs defaultValue="doctor" className="print:block">
+            <TabsList className="mb-4 flex-wrap h-auto print:hidden">
               <TabsTrigger value="doctor">
                 <Stethoscope className="h-4 w-4 mr-1.5" />
                 By Doctor
@@ -260,8 +269,8 @@ export default async function ReportsPage({
           <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
             {PAYMENT_METHODS.map((method) => <FinanceDetailCard key={method} label={PAYMENT_LABELS[method]} amount={data.collections.total[method]} filters={{ ...financeFilters, method }} source="reports" />)}
           </div>
-          <Tabs defaultValue="collection-day">
-            <TabsList className="mb-4"><TabsTrigger value="collection-day">By Date</TabsTrigger><TabsTrigger value="collection-month">By Month</TabsTrigger></TabsList>
+          <Tabs defaultValue="collection-day" className="print:block">
+            <TabsList className="mb-4 print:hidden"><TabsTrigger value="collection-day">By Date</TabsTrigger><TabsTrigger value="collection-month">By Month</TabsTrigger></TabsList>
             <TabsContent value="collection-day"><CollectionTable rows={data.collections.byDay} total={data.collections.total} monthly={false} /></TabsContent>
             <TabsContent value="collection-month"><CollectionTable rows={data.collections.byMonth} total={data.collections.total} monthly /></TabsContent>
           </Tabs>

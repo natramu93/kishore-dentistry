@@ -1,11 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream, type PDFPage } from "pdf-lib";
+import { PDFArray, PDFDocument, PDFName, PDFNumber, PDFRawStream, decodePDFRawStream, type PDFPage } from "pdf-lib";
 import { GET } from "@/app/api/invoices/[id]/pdf/route";
 import { getInvoice } from "@/data/invoices";
 import { writeFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
+import { CLINIC_LOGO_SIZE } from "@/lib/brand-assets";
 
+vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth/context", () => ({ getAuthContext: vi.fn().mockResolvedValue({ userId: "staff-1" }) }));
 vi.mock("@/lib/rate-limit", () => ({ assertActionRateLimit: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("@/data/invoices", () => ({ getInvoice: vi.fn() }));
@@ -105,15 +107,16 @@ describe("downloadable invoice PDF", () => {
       expect(content).toContain("TEST-001");
       expect(content).toContain("Date: 1 Aug 2026");
       expect(content).toContain("Patient: Ms. Synthetic Patient");
-      expect(pageOperators(pdf, page)).toMatch(/46 0 0 46 0 0 cm\s+1 0 0 1 0 0 cm\s+\/Image-\d+ Do/);
+      expect(pageOperators(pdf, page)).toMatch(/60 0 0 60 0 0 cm\s+1 0 0 1 0 0 cm\s+\/EmbeddedPdfPage-\d+ Do/);
       expect(content).toContain(`Page ${index + 1} of ${pdf.getPageCount()}`);
       expect(page.getSize()).toEqual({ width: 595.28, height: 841.89 });
     }
-    const text = pdf.context.enumerateIndirectObjects().filter((entry) => entry[1] instanceof PDFRawStream)
-      .flatMap(([, stream]) => {
-        const content = Buffer.from(decodePDFRawStream(stream as PDFRawStream).decode()).toString("latin1");
-        return [...content.matchAll(/<([0-9a-f]+)>/gi)].map((match) => Buffer.from(match[1], "hex").toString("latin1"));
-      }).join(" ");
+    const images = pdf.context.enumerateIndirectObjects().map(([, object]) => object)
+      .filter((object): object is PDFRawStream => object instanceof PDFRawStream && object.dict.get(PDFName.of("Subtype")) === PDFName.of("Image"));
+    const logo = images.find((image) => image.dict.has(PDFName.of("SMask")));
+    expect(logo?.dict.lookup(PDFName.of("Width"), PDFNumber).asNumber()).toBe(CLINIC_LOGO_SIZE);
+    expect(logo?.dict.lookup(PDFName.of("Height"), PDFNumber).asNumber()).toBe(CLINIC_LOGO_SIZE);
+    const text = pageText(pdf, pdf.getPage(0));
     expect(text).toContain("Date: 1 Aug 2026");
     expect(text).toContain("Consulting doctor: Dr. Test Doctor");
     expect(text).not.toContain("Referring doctor");

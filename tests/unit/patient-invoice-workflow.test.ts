@@ -5,7 +5,7 @@ vi.mock("server-only", () => ({}));
 const mocks = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
 vi.mock("@/data/db", () => ({ db: mocks }));
 import { getLeadRelated } from "@/data/leads";
-import { listInvoices, getInvoice } from "@/data/invoices";
+import { listInvoices, getInvoice, recordInvoicePayment } from "@/data/invoices";
 
 const leadId = "20000000-0000-4000-8000-000000000001";
 const branchId = "20000000-0000-4000-8000-000000000002";
@@ -162,12 +162,33 @@ describe("patient invoice history", () => {
 
   it.each(["doctor", "front_office"] as const)("does not load financial details for an unauthorized %s", async (role) => {
     mocks.from.mockReturnValue(chain({ data: { id: leadId, branch_id: branchId, assignee_id: "another-user" }, error: null }));
-    expect(await getLeadRelated(context(role), leadId)).toBeNull();
+    expect(await getLeadRelated({ ...context(role), branchIds: [] }, leadId)).toBeNull();
     expect(mocks.from).toHaveBeenCalledTimes(1);
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
-  it("keeps patient filtering inside the existing branch and front-desk access scope", async () => {
+  it("opens another branch's patient history without loading their call log", async () => {
+    const home = "20000000-0000-4000-8000-000000000055";
+    const patient = { id: leadId, branch_id: home, assignee_id: "another-user" };
+    mocks.from.mockReturnValueOnce(chain({ data: patient, error: null }))
+      .mockReturnValue(chain({ data: [], error: null, count: 0 }));
+    const summary = { invoice_count: 0, total_invoiced: 0, amount_paid: 0, balance_due: 0 };
+    mocks.rpc.mockReturnValue({ single: vi.fn().mockResolvedValue({ data: summary, error: null }) });
+    const history = await getLeadRelated(context("operations"), leadId);
+    expect(history?.lead.id).toBe(leadId);
+    expect(history?.invoiceSummary).toEqual(summary);
+    expect(mocks.from).not.toHaveBeenCalledWith("call_logs");
+  });
+
+  it("cannot collect on another branch's invoice through a direct action", async () => {
+    const invoiceId = "20000000-0000-4000-8000-000000000004";
+    const home = "20000000-0000-4000-8000-000000000055";
+    mocks.from.mockReturnValue(chain({ data: { id: invoiceId, branch_id: home, lead: { branch_id: home } }, error: null }));
+    await expect(recordInvoicePayment(context("operations"), invoiceId, { amount: 50, method: "cash" })).rejects.toThrow("read-only");
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("passes a patient filter and keeps invoice paging and sort intact", async () => {
     const query = chain({ data: [], error: null, count: 0 });
     mocks.from.mockReturnValue(query);
     await listInvoices(context(), { leadId, page: 2, pageSize: 20, sort: "received", descending: false });

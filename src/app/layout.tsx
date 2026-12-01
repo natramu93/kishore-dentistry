@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { headers } from "next/headers";
 import { Toaster } from "@/components/ui/sonner";
 import { TIRUPUR_CLINIC } from "@/lib/clinic";
+import { CLINIC_LOGO_PATH, CLINIC_LOGO_SIZE } from "@/lib/brand-assets";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -18,6 +19,10 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: `${TIRUPUR_CLINIC.brandName} CRM`,
   description: `Clinic CRM for ${TIRUPUR_CLINIC.officialName}`,
+  icons: {
+    icon: { url: CLINIC_LOGO_PATH, type: "image/png", sizes: `${CLINIC_LOGO_SIZE}x${CLINIC_LOGO_SIZE}` },
+    apple: { url: CLINIC_LOGO_PATH, type: "image/png" },
+  },
 };
 
 export default async function RootLayout({

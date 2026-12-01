@@ -37,7 +37,7 @@ export default async function EditCaseSheetPage({
   }
   const [treatmentCodes, medicationSuggestions, progress] = await Promise.all([
     listTreatmentCodes(ctx), listMedicationSuggestions(ctx, record.lead.branch_id),
-    getPatientTreatmentProgress(ctx, record.lead.id),
+    getPatientTreatmentProgress(ctx, record.lead.id, { planBranchId: record.caseSheet.branch_id }),
   ]);
   const doctors = [{
     id: record.caseSheet.doctor_id,

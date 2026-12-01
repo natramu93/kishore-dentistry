@@ -20,7 +20,7 @@ import {
   type ClinicalFileMimeType,
 } from "@/lib/clinical-files";
 import { assertUuid } from "@/lib/validation";
-import { canReadLead } from "@/lib/auth/guards";
+import { canReadLead, canReadSharedPatientHistory } from "@/lib/auth/guards";
 
 type CaseSheetScope = {
   id: string;
@@ -63,8 +63,10 @@ function toAttachmentRecord(
   };
 }
 
-function assertScopeAccess(ctx: AuthContext, scope: CaseSheetScope): void {
+function assertScopeAccess(ctx: AuthContext, scope: CaseSheetScope, readOnly = false, homeBranchId = scope.branch_id): void {
   if (ctx.role === "admin") return;
+  if (readOnly && canReadSharedPatientHistory(ctx)) return;
+  if (!readOnly && homeBranchId !== scope.branch_id) throw new AuthorizationError("This visit is read-only");
   if (ctx.role === "clinical_head" && ctx.branchIds.includes(scope.branch_id)) {
     return;
   }
@@ -89,12 +91,13 @@ function assertScopeAccess(ctx: AuthContext, scope: CaseSheetScope): void {
 
 async function requireCaseSheetScope(
   ctx: AuthContext,
-  caseSheetIdValue: string
+  caseSheetIdValue: string,
+  readOnly = false
 ): Promise<CaseSheetScope> {
   const caseSheetId = assertUuid(caseSheetIdValue, "Case sheet");
   const { data, error } = await db
     .from("case_sheets")
-    .select("id, lead_id, branch_id, doctor_id, finalized_at, lead:leads!inner(assignee_id, deleted_at)")
+    .select("id, lead_id, branch_id, doctor_id, finalized_at, lead:leads!inner(branch_id, assignee_id, deleted_at)")
     .eq("id", caseSheetId)
     .maybeSingle();
   if (error) throw error;
@@ -106,19 +109,20 @@ async function requireCaseSheetScope(
     assignee_id: data.lead.assignee_id,
     treatment_id: null,
   } as unknown as CaseSheetScope;
-  assertScopeAccess(ctx, scope);
+  assertScopeAccess(ctx, scope, readOnly, data.lead.branch_id);
   return scope;
 }
 
 async function requireTreatmentScope(
   ctx: AuthContext,
-  treatmentIdValue: string
+  treatmentIdValue: string,
+  readOnly = false
 ): Promise<CaseSheetScope> {
   const treatmentId = assertUuid(treatmentIdValue, "Treatment");
   const { data, error } = await db
     .from("treatments")
     .select(
-      "id, lead_id, branch_id, case_sheet_id, case_sheet:case_sheets!inner(id, lead_id, branch_id, doctor_id, finalized_at, lead:leads!inner(assignee_id, deleted_at))"
+      "id, lead_id, branch_id, case_sheet_id, case_sheet:case_sheets!inner(id, lead_id, branch_id, doctor_id, finalized_at, lead:leads!inner(branch_id, assignee_id, deleted_at))"
     )
     .eq("id", treatmentId)
     .maybeSingle();
@@ -134,7 +138,7 @@ async function requireTreatmentScope(
       branch_id: string;
       doctor_id: string;
       finalized_at: string | null;
-      lead: { assignee_id: string | null; deleted_at: string | null } | null;
+      lead: { branch_id?: string; assignee_id: string | null; deleted_at: string | null } | null;
     } | null;
   } | null;
   const sheet = row?.case_sheet;
@@ -159,13 +163,14 @@ async function requireTreatmentScope(
     assignee_id: sheet.lead.assignee_id,
     treatment_id: row.id,
   };
-  assertScopeAccess(ctx, scope);
+  assertScopeAccess(ctx, scope, readOnly, sheet.lead.branch_id);
   return scope;
 }
 
 async function requireAttachment(
   ctx: AuthContext,
-  attachmentIdValue: string
+  attachmentIdValue: string,
+  readOnly = false
 ): Promise<CaseSheetAttachment> {
   const attachmentId = assertUuid(attachmentIdValue, "Clinical file");
   const { data, error } = await db
@@ -177,9 +182,9 @@ async function requireAttachment(
   if (!data) throw new NotFoundError("Clinical file");
   const attachment = data as CaseSheetAttachment;
   if (attachment.treatment_id) {
-    await requireTreatmentScope(ctx, attachment.treatment_id);
+    await requireTreatmentScope(ctx, attachment.treatment_id, readOnly);
   } else {
-    await requireCaseSheetScope(ctx, attachment.case_sheet_id);
+    await requireCaseSheetScope(ctx, attachment.case_sheet_id, readOnly);
   }
   return attachment;
 }
@@ -188,7 +193,7 @@ export async function listClinicalAttachmentsForCaseSheet(
   ctx: AuthContext,
   caseSheetId: string
 ): Promise<ClinicalAttachmentRecord[]> {
-  const scope = await requireCaseSheetScope(ctx, caseSheetId);
+  const scope = await requireCaseSheetScope(ctx, caseSheetId, true);
   const { data, error } = await db
     .from("case_sheet_attachments")
     .select(
@@ -207,7 +212,7 @@ export async function listClinicalAttachmentsForTreatment(
   ctx: AuthContext,
   treatmentId: string
 ): Promise<ClinicalAttachmentRecord[]> {
-  const scope = await requireTreatmentScope(ctx, treatmentId);
+  const scope = await requireTreatmentScope(ctx, treatmentId, true);
   const { data, error } = await db
     .from("case_sheet_attachments")
     .select(
@@ -253,7 +258,7 @@ export async function listClinicalAttachmentsForCaseSheets(
     if (!scope.finalized_at || !lead || lead.deleted_at) {
       throw new NotFoundError("Signed case sheet");
     }
-    assertScopeAccess(ctx, scope);
+    assertScopeAccess(ctx, scope, true);
   }
   const { data, error } = await db
     .from("case_sheet_attachments")
@@ -489,7 +494,7 @@ export async function downloadClinicalAttachment(
   ctx: AuthContext,
   attachmentId: string
 ): Promise<{ attachment: ClinicalAttachmentRecord; blob: Blob }> {
-  const attachment = await requireAttachment(ctx, attachmentId);
+  const attachment = await requireAttachment(ctx, attachmentId, true);
   if (attachment.status !== "ready" || !attachment.uploaded_at) {
     throw new NotFoundError("Clinical file");
   }

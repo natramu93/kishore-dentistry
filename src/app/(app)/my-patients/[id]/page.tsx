@@ -191,7 +191,7 @@ export default async function MyPatientHistoryPage({
           const clinicalAttachments = (
             (sheet.case_sheet_attachments ?? []) as ClinicalAttachmentView[]
           ).filter((attachment) => attachment.status === "ready" && !attachment.treatment_id);
-          const canManageClinicalFiles = sheet.doctor_id === ctx.doctorId;
+            const canManageClinicalFiles = sheet.doctor_id === ctx.doctorId && sheet.branch_id === lead.branch_id;
           return (
             <Card key={sheet.id} id={`case-${sheet.id}`} className="scroll-mt-20">
               <CardHeader className="gap-1">

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import PatientsPage from "@/app/(app)/patients/page";
 vi.mock("@/lib/auth/context", () => ({ getAuthContext:vi.fn().mockResolvedValue({ role:"admin",userId:"test-admin" }) }));
-vi.mock("@/data/branches", () => ({ listMyBranches:vi.fn().mockResolvedValue([]) }));
+vi.mock("@/data/branches", () => ({ listBranches:vi.fn().mockResolvedValue([]) }));
 vi.mock("@/data/catalogs", () => ({ listLeadSources:vi.fn().mockResolvedValue([]) }));
 vi.mock("@/data/leads", () => ({ listLeads:vi.fn().mockResolvedValue({ total:7,page:1,pageSize:25,leads:[
   ...["Mr","Ms","Mrs","Baby","Master",null].map((title,index) => ({ id:`lead-${index}`,name:`Test Patient ${index}`,title,mobile:"9000000000",status:"open",branch:null,source:null,assignee:null,interest:null,created_at:"2026-10-14T00:00:00Z" })),

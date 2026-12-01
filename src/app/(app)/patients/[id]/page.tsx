@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache, type ReactNode } from "react";
 import { getAuthContext } from "@/lib/auth/context";
-import { canDelete } from "@/lib/auth/guards";
+import { canAccessBranch, canDelete, canReadLead } from "@/lib/auth/guards";
 import { getLeadRelated } from "@/data/leads";
 import { listComments } from "@/data/comments";
 import { listCaseSheetsForLead } from "@/data/case-sheets";
@@ -97,14 +97,16 @@ export default async function PatientDetailPage({
   const followUps = followUpRows ?? [];
   const invoices = invoiceRows ?? [];
   const callLogs = callLogRows ?? [];
+  const localPatient = canReadLead(ctx, lead);
+  const otherCenter = !canAccessBranch(ctx, lead.branch_id);
 
   const [comments, caseSheetResult, assignableUsers, doctors, treatmentTypes, sources, treatmentProgress, legacyBills] = await Promise.all([
     listComments(ctx, id),
     listCaseSheetsForLead(ctx, id, { page: Number(queryParams.page) }),
-    listAssignableUsers(ctx, lead.branch_id),
-    listDoctors(ctx, { branchId: lead.branch_id }),
-    listTreatmentTypes(ctx, { branchId: lead.branch_id }),
-    listLeadSources(ctx),
+    localPatient ? listAssignableUsers(ctx, lead.branch_id) : Promise.resolve([]),
+    localPatient ? listDoctors(ctx, { branchId: lead.branch_id }) : Promise.resolve([]),
+    localPatient ? listTreatmentTypes(ctx, { branchId: lead.branch_id }) : Promise.resolve([]),
+    localPatient ? listLeadSources(ctx) : Promise.resolve([]),
     getPatientTreatmentProgress(ctx, id),
     listLegacyPatientBills(ctx, id, Number(queryParams.legacyPage)),
   ]);
@@ -116,10 +118,9 @@ export default async function PatientDetailPage({
     page: caseSheetPage,
     pageSize: caseSheetPageSize,
   } = caseSheetResult;
-  const canManage = canDelete(ctx.role);
-  const canAuthorCaseSheet = ["admin", "operations", "front_office", "clinical_head", "doctor"].includes(ctx.role);
-  const canViewClinicalNarrative =
-    canAuthorCaseSheet || ctx.role === "operations" || ctx.role === "front_office";
+  const canManage = localPatient && canDelete(ctx.role);
+  const canAuthorCaseSheet = localPatient;
+  const canViewClinicalNarrative = ctx.role !== "doctor";
 
   const scheduledAppointments = appointments
     .filter((appointment) => appointment.status === "scheduled")
@@ -137,9 +138,9 @@ export default async function PatientDetailPage({
     category: g.category,
     items: g.items.map((t) => ({ id: t.id, name: t.name })),
   }));
-  const canModerate = ctx.role !== "front_office" && ctx.role !== "doctor";
+  const canModerate = localPatient && ctx.role !== "front_office" && ctx.role !== "doctor";
   const canWriteComments =
-    ctx.role !== "doctor" &&
+    localPatient && ctx.role !== "doctor" &&
     (ctx.role !== "front_office" || lead.assignee_id === ctx.userId);
   const commentsByScope = new Map<string, typeof comments>();
   for (const comment of comments) {
@@ -173,6 +174,13 @@ export default async function PatientDetailPage({
         </div>
         <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:items-end">
           <div className="flex flex-wrap gap-2" aria-label="Patient quick actions">
+            {otherCenter && (
+              <Button asChild size="sm">
+                <Link href={`/case-sheets/new?lead=${encodeURIComponent(lead.id)}`}>
+                  <ClipboardPlus aria-hidden="true" /> Add treatment
+                </Link>
+              </Button>
+            )}
             {canAuthorCaseSheet && activeAppointment && (
               <Button asChild size="sm">
                 <Link href={newCaseSheetHref}>
@@ -181,13 +189,13 @@ export default async function PatientDetailPage({
                 </Link>
               </Button>
             )}
-            {ctx.role !== "doctor" && (
+            {(localPatient || otherCenter) && (
               <Button asChild size="sm" variant="outline">
                 <Link href={`/invoices/new?lead=${encodeURIComponent(lead.id)}`}>Create invoice</Link>
               </Button>
             )}
           </div>
-          <TransitionActions
+          {localPatient && <TransitionActions
             lead={{ id: lead.id, status: lead.status }}
             activeAppointmentId={scheduledAppointments.length === 1 ? activeAppointment?.id ?? null : null}
             appointmentOptions={scheduledAppointments.map((appointment) => ({
@@ -201,8 +209,8 @@ export default async function PatientDetailPage({
             doctors={doctors.map((d) => ({ id: d.id, label: d.full_name }))}
             role={ctx.role}
             userId={ctx.userId}
-          />
-          <div className="flex flex-wrap items-center gap-1">
+          />}
+          {localPatient && <div className="flex flex-wrap items-center gap-1">
             <RowEditDialog title="Edit patient details" action={updateLeadAction.bind(null, lead.id)} contentClassName="sm:max-w-2xl">
               <div className="grid gap-3 sm:grid-cols-2">
                 <PatientIdentityFields initialName={lead.name} initialTitle={lead.title} initialGender={lead.gender} />
@@ -273,9 +281,13 @@ export default async function PatientDetailPage({
               </div>
             </RowEditDialog>
             {canManage && <LeadDeleteButton leadId={lead.id} />}
-          </div>
+          </div>}
         </div>
       </div>
+      {otherCenter && <p className="rounded-md border bg-muted/40 p-3 text-sm" role="status">
+        This patient is registered at {lead.branch?.name ?? "another center"}. Existing records are read-only.
+        You can add an invoice or record treatment at your own center.
+      </p>}
 
       <StatusStepper status={lead.status} />
 
@@ -324,7 +336,7 @@ export default async function PatientDetailPage({
                 <Field label="Treatment interest" value={lead.interest?.name} />
                 <Field label="Source" value={lead.source?.name} />
               </dl>
-              <ContactActions mobile={lead.mobile} email={lead.email} />
+              {localPatient && <ContactActions mobile={lead.mobile} email={lead.email} />}
               {lead.notes && (
                 <p className="mt-4 text-sm whitespace-pre-wrap border-t pt-3 text-muted-foreground">
                   {lead.notes}
@@ -362,7 +374,7 @@ export default async function PatientDetailPage({
             <CardContent className="space-y-4">
               {appointments.length === 0 && (
                 <p className="text-sm text-muted-foreground">
-                  None yet — book one from the actions above when the patient is assigned.
+                  {localPatient ? "None yet — book one from the actions above when the patient is assigned." : "No appointments recorded."}
                 </p>
               )}
               {appointments.map((a) => (
@@ -380,7 +392,7 @@ export default async function PatientDetailPage({
                     {(a.doctor as { full_name: string } | null)?.full_name ?? "Doctor TBD"}
                     {a.notes ? ` · ${a.notes}` : ""}
                   </p>
-                  {a.status === "scheduled" && (
+                  {localPatient && a.status === "scheduled" && (
                     <div className="mt-2 flex flex-wrap gap-2">
                       {canAuthorCaseSheet && (
                         <Button asChild size="sm">
@@ -444,6 +456,7 @@ export default async function PatientDetailPage({
               )}
               {caseSheets.map((sheet) => {
                 const doctor = sheet.doctor as { full_name: string } | null;
+                const careBranch = sheet.branch as { name: string } | null;
                 const hasTreatments = Array.isArray(sheet.treatments) && sheet.treatments.length > 0;
                 const toothAssessments = ((sheet.tooth_assessments ?? []) as ToothAssessmentHistoryItem[]).map(
                   (assessment) => ({ ...assessment, doctor_name: doctor?.full_name ?? null })
@@ -471,11 +484,11 @@ export default async function PatientDetailPage({
                           Visit {fmt(sheet.visit_at)}
                         </h3>
                         <p className="text-xs text-muted-foreground">
-                          {doctor?.full_name ?? "Doctor not recorded"} · Digitally finalized {fmt(sheet.finalized_at)}
+                          {doctor?.full_name ?? "Doctor not recorded"}{careBranch?.name && ` · ${careBranch.name}`} · Digitally finalized {fmt(sheet.finalized_at)}
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <CaseSheetEditLink caseSheetId={sheet.id} finalizedAt={sheet.finalized_at} canEdit={canAuthorCaseSheet} now={pageRenderedAt} />
+                        <CaseSheetEditLink caseSheetId={sheet.id} finalizedAt={sheet.finalized_at} canEdit={canAuthorCaseSheet && sheet.branch_id === lead.branch_id} now={pageRenderedAt} />
                         <Badge variant="secondary">Finalized · v{sheet.version ?? 1}</Badge>
                       </div>
                     </div>
@@ -532,7 +545,7 @@ export default async function PatientDetailPage({
                           <ClinicalAttachmentPanel
                             caseSheetId={sheet.id}
                             initialAttachments={clinicalAttachments}
-                            canUpload={canAuthorCaseSheet}
+                            canUpload={canAuthorCaseSheet && sheet.branch_id === lead.branch_id}
                           />
                         </div>
                       </>
@@ -609,7 +622,7 @@ export default async function PatientDetailPage({
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <CardTitle className="text-base">Invoices</CardTitle>
-                {ctx.role !== "doctor" && (
+                {(localPatient || otherCenter) && (
                   <div className="flex flex-wrap gap-2">
                     <Button asChild size="sm" variant="outline">
                       <Link href={`/invoices/new?lead=${encodeURIComponent(lead.id)}&preset=consultation`}>Consultation invoice</Link>
@@ -648,12 +661,15 @@ export default async function PatientDetailPage({
                     </div>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
+                    {inv.branch?.name && <span>Billing center: {inv.branch.name}</span>}
                     <span>Paid: {formatINR(inv.amount_paid)}</span>
                     <span>Pending: {formatINR(inv.balance_due)}</span>
                   </div>
                   <CommentThread
                     {...commentProps}
                     comments={commentsFor("invoice", inv.id)}
+                    canWrite={commentProps.canWrite && inv.branch_id === lead.branch_id}
+                    canModerate={commentProps.canModerate && inv.branch_id === lead.branch_id}
                     entityType="invoice"
                     entityId={inv.id}
                     compact

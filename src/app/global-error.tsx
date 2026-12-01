@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import Image from "next/image";
 import { TIRUPUR_CLINIC } from "@/lib/clinic";
+import { CLINIC_LOGO_PATH } from "@/lib/brand-assets";
 
 export default function GlobalError({
   error,
@@ -43,7 +44,8 @@ export default function GlobalError({
             }}
           >
             <Image
-              src="/brand/kishors-dentistry-mark.png"
+              src={CLINIC_LOGO_PATH}
+              unoptimized
               alt={TIRUPUR_CLINIC.brandName}
               width={88}
               height={88}

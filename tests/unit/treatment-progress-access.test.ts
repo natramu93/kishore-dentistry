@@ -27,7 +27,7 @@ function chain(result: { data: unknown; error: unknown; count?: number }) {
 beforeEach(() => { vi.clearAllMocks(); mocks.comments.mockResolvedValue([]); mocks.attachments.mockResolvedValue([]); });
 
 describe("patient treatment progress access", () => {
-  it("loads visit remarks once for shared case sheets with patient and branch scope", async () => {
+  it("loads visit remarks once for shared case sheets matched to the patient across centers", async () => {
     const lead = chain({ data: { branch_id: branchId, assignee_id: userId }, error: null });
     const planned = chain({ data: [], error: null, count: 0 });
     const completed = chain({ data: [
@@ -40,12 +40,12 @@ describe("patient treatment progress access", () => {
     const result = await getPatientTreatmentProgress(context("operations"), leadId);
     expect(sheets.select).toHaveBeenCalledWith("id, findings");
     expect(sheets.eq).toHaveBeenCalledWith("lead_id", leadId);
-    expect(sheets.eq).toHaveBeenCalledWith("branch_id", branchId);
+    expect(sheets.eq).not.toHaveBeenCalledWith("branch_id", expect.anything());
     expect(sheets.in).toHaveBeenCalledExactlyOnceWith("id", ["shared-sheet"]);
     expect(result.completed.records.map((row) => row.visit_remarks)).toEqual(["Doctor's clinical comment", "Doctor's clinical comment"]);
   });
   const treatmentId = "10000000-0000-4000-8000-000000000004";
-  const detailRow = { id: treatmentId, case_sheet_id: "sheet", notes: "Clinical note", doctor: { full_name: "Dr Test" },
+  const detailRow = { id: treatmentId, branch_id: branchId, case_sheet_id: "sheet", notes: "Clinical note", doctor: { full_name: "Dr Test" },
     invoice_items: [{ active_billing: true }],
     case_sheet: { doctor_id: "doctor-id", finalized_at: "2026-10-27T09:00:00Z" } };
 
@@ -56,7 +56,7 @@ describe("patient treatment progress access", () => {
     const result = await getTreatmentDetails(context(role), leadId, treatmentId);
     expect(treatment.eq).toHaveBeenCalledWith("id", treatmentId);
     expect(treatment.eq).toHaveBeenCalledWith("lead_id", leadId);
-    expect(treatment.eq).toHaveBeenCalledWith("branch_id", branchId);
+    expect(treatment.eq).not.toHaveBeenCalledWith("branch_id", expect.anything());
     expect(treatment.select.mock.calls[0]?.[0]).not.toMatch(/mobile|email|cost/);
     expect(mocks.attachments).toHaveBeenCalledWith(context(role), treatmentId);
     expect(mocks.comments).toHaveBeenCalledWith(context(role), leadId, { type: "treatment", id: treatmentId });
@@ -65,12 +65,14 @@ describe("patient treatment progress access", () => {
     expect(result.treatment).not.toHaveProperty("case_sheet");
   });
 
-  it("does not disclose treatment, comments or files to another front-desk assignee", async () => {
+  it("shows treatment read-only to another front-desk assignee", async () => {
     mocks.from.mockReturnValueOnce(chain({ data: { branch_id: branchId, assignee_id: "other" }, error: null }));
-    await expect(getTreatmentDetails(context("front_office"), leadId, treatmentId)).rejects.toThrow("Patient");
-    expect(mocks.from).toHaveBeenCalledTimes(1);
-    expect(mocks.attachments).not.toHaveBeenCalled();
-    expect(mocks.comments).not.toHaveBeenCalled();
+    mocks.from.mockReturnValueOnce(chain({ data: detailRow, error: null }));
+    const result = await getTreatmentDetails(context("front_office"), leadId, treatmentId);
+    expect(result.treatment.id).toBe(treatmentId);
+    expect(result.canUpload).toBe(false);
+    expect(result.canWriteComments).toBe(false);
+    expect(result.canModerate).toBe(false);
   });
 
   it("rejects missing or unsigned treatment records before loading their children", async () => {
@@ -98,7 +100,7 @@ describe("patient treatment progress access", () => {
     const planned = chain({ data: [], error: null, count: 130 });
     const completed = chain({ data: [], error: null, count: 15 });
     mocks.from.mockReturnValueOnce(lead).mockReturnValueOnce(planned).mockReturnValueOnce(completed);
-    const result = await getPatientTreatmentProgress(context(role), leadId);
+    const result = await getPatientTreatmentProgress(context(role), leadId, { planBranchId: branchId });
     expect(result.planned.total).toBe(130);
     expect(result.completed.total).toBe(15);
     expect(planned.select).toHaveBeenCalledWith(expect.not.stringMatching(/mobile|email|invoices/), { count: "exact" });
@@ -108,11 +110,12 @@ describe("patient treatment progress access", () => {
     expect(mocks.from).toHaveBeenCalledWith("clinical_treatment_progress");
     expect(planned.range).toHaveBeenCalledWith(0, TREATMENT_PROGRESS_LIMIT - 1);
     expect(completed.eq).toHaveBeenCalledWith("clinical_status", "completed");
+    expect(completed.eq).not.toHaveBeenCalledWith("branch_id", expect.anything());
   });
 
-  it("denies a front desk user's access to another assignee's records", async () => {
+  it("denies access to front desk staff without a center allocation", async () => {
     mocks.from.mockReturnValue(chain({ data: { branch_id: branchId, assignee_id: "other-user" }, error: null }));
-    await expect(getPatientTreatmentProgress(context("front_office"), leadId)).rejects.toThrow("Patient");
+    await expect(getPatientTreatmentProgress({ ...context("front_office"), branchIds: [] }, leadId)).rejects.toThrow("Patient");
     expect(mocks.from).toHaveBeenCalledTimes(1);
   });
 
@@ -124,10 +127,14 @@ describe("patient treatment progress access", () => {
     expect(mocks.from).toHaveBeenCalledTimes(3);
   });
 
-  it("checks the patient branch before doctor relationship queries", async () => {
-    mocks.from.mockReturnValue(chain({ data: { branch_id: "another-branch", assignee_id: userId }, error: null }));
-    await expect(getPatientTreatmentProgress(context("doctor"), leadId)).rejects.toThrow("No access to this branch");
-    expect(mocks.from).toHaveBeenCalledTimes(1);
+  it("checks the doctor's clinical relationship rather than the patient's registered branch", async () => {
+    const appointment = chain({ data: null, error: null });
+    const treatment = chain({ data: null, error: null });
+    mocks.from.mockReturnValueOnce(chain({ data: { branch_id: "another-branch", assignee_id: userId }, error: null }))
+      .mockReturnValueOnce(appointment).mockReturnValueOnce(treatment);
+    await expect(getPatientTreatmentProgress(context("doctor"), leadId)).rejects.toThrow("Patient history");
+    expect(appointment.in).toHaveBeenCalledWith("branch_id", [branchId]);
+    expect(treatment.in).toHaveBeenCalledWith("branch_id", [branchId]);
   });
 
   it("loads whole patient history for a linked doctor without projecting contact details", async () => {
@@ -140,7 +147,7 @@ describe("patient treatment progress access", () => {
       .mockReturnValueOnce(planned).mockReturnValueOnce(completed);
     await getPatientTreatmentProgress(context("doctor"), leadId);
     expect(appointment.eq).toHaveBeenCalledWith("doctor_id", "doctor-id");
-    expect(appointment.eq).toHaveBeenCalledWith("branch_id", branchId);
+    expect(appointment.in).toHaveBeenCalledWith("branch_id", [branchId]);
     expect(lead.select).toHaveBeenCalledWith("branch_id, assignee_id");
     expect(planned.select.mock.calls[0]?.[0]).not.toMatch(/mobile|email/);
   });

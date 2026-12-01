@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getAuthContext } from "@/lib/auth/context";
+import { canReadLead } from "@/lib/auth/guards";
 import { listInvoices } from "@/data/invoices";
 import { getLead } from "@/data/leads";
 import { listMyBranches } from "@/data/branches";
@@ -35,7 +36,7 @@ export default async function InvoicesPage({
 }) {
   const params = await searchParams;
   const ctx = await getAuthContext();
-  const patient = params.lead ? await getLead(ctx, params.lead) : null;
+  const patient = params.lead ? await getLead(ctx, params.lead, true) : null;
   if (params.lead && !patient) notFound();
 
   const branches = await listMyBranches(ctx);
@@ -145,7 +146,7 @@ export default async function InvoicesPage({
           </select>
         </div>
         <Button type="submit" variant="secondary" size="sm">Filter</Button>
-        {!dateFilter.error && total > 0 && ctx.role !== "doctor" && (
+        {!dateFilter.error && total > 0 && ctx.role !== "doctor" && (!patient || canReadLead(ctx, patient)) && (
           <Button asChild variant="outline" size="sm">
             <a href={`/invoices/export?${exportParams}`} download>Download filtered invoices (CSV)</a>
           </Button>

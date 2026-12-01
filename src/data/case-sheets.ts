@@ -5,6 +5,8 @@ import type { AuthContext } from "@/lib/auth/context";
 import {
   assertBranchAccess,
   canReadLead,
+  canReadSharedPatientHistory,
+  canCreateCrossBranchRecord,
   requireAnyRole,
 } from "@/lib/auth/guards";
 import {
@@ -72,6 +74,7 @@ export type CaseSheetFormContext = {
 export type FinalizeCaseSheetInput = {
   lead_id: string;
   appointment_id: string | null;
+  branch_id?: string;
   doctor_id: string;
   visit_at: string;
   chief_complaint?: string | null;
@@ -172,7 +175,7 @@ export async function listTreatmentCodes(
 
 export async function getCaseSheetFormContext(
   ctx: AuthContext,
-  input: { leadId?: string; appointmentId?: string }
+  input: { leadId?: string; appointmentId?: string; branchId?: string }
 ): Promise<CaseSheetFormContext> {
   assertClinicalAuthor(ctx);
 
@@ -224,7 +227,11 @@ export async function getCaseSheetFormContext(
     .eq("id", leadId)
     .maybeSingle();
   if (error) throw error;
-  if (!data || data.deleted_at || !canReadLead(ctx, data)) throw new NotFoundError("Patient");
+  if (!data || data.deleted_at) throw new NotFoundError("Patient");
+  if (input.branchId) {
+    const branchId = assertUuid(input.branchId, "Treating branch");
+    if (!canCreateCrossBranchRecord(ctx, data.branch_id, branchId)) throw new AuthorizationError("Choose your own branch for this visit");
+  } else if (!canReadLead(ctx, data)) throw new NotFoundError("Patient");
   return {
     lead: data as CaseSheetFormContext["lead"],
     appointment: null,
@@ -241,7 +248,7 @@ export async function finalizeCaseSheet(
   const appointmentId = input.appointment_id
     ? assertUuid(input.appointment_id, "Appointment")
     : null;
-  if (!appointmentId) {
+  if (!appointmentId && !input.branch_id) {
     throw new ValidationError("A scheduled appointment is required for a finalized case sheet");
   }
   const doctorId = assertUuid(input.doctor_id, "Doctor");
@@ -253,7 +260,8 @@ export async function finalizeCaseSheet(
 
   const scope = await getCaseSheetFormContext(ctx, {
     leadId,
-    appointmentId,
+    appointmentId: appointmentId ?? undefined,
+    branchId: input.branch_id,
   });
   if (scope.lead.id !== leadId) {
     throw new ValidationError("Appointment does not belong to this patient");
@@ -273,9 +281,8 @@ export async function finalizeCaseSheet(
     duration_days: prescription.duration_days,
     instructions: prescription.instructions,
   }));
-  const { data, error } = await db.rpc("finalize_clinical_visit", {
+  const args = {
     p_lead_id: leadId,
-    p_appointment_id: appointmentId,
     p_doctor_id: doctorId,
     p_visit_at: visitAt,
     p_chief_complaint: input.chief_complaint?.trim() || null,
@@ -295,7 +302,10 @@ export async function finalizeCaseSheet(
     })) as unknown as Json,
     p_prescriptions: prescriptions as unknown as Json,
     p_actor: ctx.userId,
-  });
+  };
+  const { data, error } = appointmentId
+    ? await db.rpc("finalize_clinical_visit", { ...args, p_appointment_id: appointmentId })
+    : await db.rpc("finalize_cross_branch_visit", { ...args, p_branch_id: assertUuid(input.branch_id, "Treating branch") });
   if (error) throwMappedDatabaseError(error, "Case sheet");
   const row = data as unknown as { id: string; lead_id: string };
   return { id: row.id, lead_id: row.lead_id };
@@ -376,7 +386,7 @@ export async function getCaseSheetForEdit(
       instructions: string | null;
     }>;
   };
-  if (!row.lead || row.lead.deleted_at) throw new NotFoundError("Case sheet");
+  if (!row.lead || row.lead.deleted_at || data.branch_id !== row.lead.branch_id) throw new NotFoundError("Case sheet");
   if (ctx.role === "doctor") {
     if (!ctx.doctorId || data.doctor_id !== ctx.doctorId) throw new NotFoundError("Case sheet");
   } else if (!canReadLead(ctx, row.lead)) {
@@ -548,7 +558,7 @@ export async function listCaseSheetsForLead(
       .maybeSingle();
     if (leadError) throw leadError;
     if (!lead || lead.deleted_at) throw new NotFoundError("Patient");
-    if (!canReadLead(ctx, lead)) throw new NotFoundError("Patient");
+    if (!canReadSharedPatientHistory(ctx)) throw new NotFoundError("Patient");
   }
 
   const includesClinicalNarrative =
@@ -565,7 +575,7 @@ export async function listCaseSheetsForLead(
   const buildQuery = (projection: string) => {
     let query = db
       .from("case_sheets")
-      .select(projection, { count: "exact" })
+      .select(`${projection}, branch:branches(name)`, { count: "exact" })
       .eq("lead_id", leadId)
       .order("visit_at", { ascending: false })
       .order("finalized_at", { ascending: false })

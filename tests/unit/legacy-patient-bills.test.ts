@@ -29,16 +29,16 @@ beforeEach(() => {
 });
 
 describe("cross-center historical bill scope", () => {
-  it("queries the existing chart and limits scoped staff to allowed issuing centers", async () => {
-    await listLegacyPatientBills(ctx("operations", [home, issuer]), leadId);
+  it("queries the existing chart at all billing centers for allocated staff", async () => {
+    await listLegacyPatientBills(ctx("operations", [issuer]), leadId);
     expect(billQuery.eq).toHaveBeenCalledWith("lead_id", leadId);
     expect(billQuery.eq).toHaveBeenCalledWith("patient_branch_id", home);
-    expect(billQuery.in).toHaveBeenCalledWith("branch_id", [home, issuer]);
+    expect(billQuery.in).not.toHaveBeenCalled();
     expect(billQuery.order).toHaveBeenLastCalledWith("branch_id");
   });
 
-  it("does not let billing-center access override patient-chart access", async () => {
-    await expect(listLegacyPatientBills(ctx("operations", [issuer]), leadId)).rejects.toThrow("No access to patient billing history");
+  it("does not show shared history to staff with no branch allocation", async () => {
+    await expect(listLegacyPatientBills(ctx("operations", []), leadId)).rejects.toThrow("No access to patient billing history");
     expect(mock.from).not.toHaveBeenCalledWith("legacy_patient_bills");
   });
 

@@ -3,8 +3,10 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { getAuthContext } from "@/lib/auth/context";
+import { canManageInvoiceRecord } from "@/lib/auth/guards";
 import { getInvoice } from "@/data/invoices";
 import { Badge } from "@/components/ui/badge";
+import { BrandLogo } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -52,42 +54,48 @@ export default async function InvoiceDetailPage({
   const isOpeningBalance = invoice.invoice_kind === "opening_balance";
   const canCollect = invoice.code_enforced || invoice.invoice_kind === "consultation" || isOpeningBalance;
   const voided = invoice.status === "cancelled";
+  const canManage = canManageInvoiceRecord(ctx, {
+    branch_id: invoice.branch_id, assignee_id: invoice.lead?.assignee_id ?? null,
+  }, invoice.lead?.branch_id ?? invoice.branch_id);
 
   return (
     <div className="max-w-2xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-bold tracking-tight">{invoice.invoice_number}</h1>
-            <Badge variant={invoice.status === "paid" ? "default" : "secondary"} className="capitalize">
-              {invoiceStatusLabel(invoice.status)}
-            </Badge>
-            <Badge variant={canCollect ? "outline" : "destructive"}>
-              {isOpeningBalance ? "Opening balance" : invoice.code_enforced
-                ? invoice.treatment_id ? "Case-sheet coded" : "Treatment catalog"
-                : invoice.invoice_kind === "consultation"
-                  ? "Consultation"
-                  : "Legacy uncoded"}
-            </Badge>
+        <div className="flex items-center gap-3">
+          <BrandLogo className="size-16" decorative />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="break-all text-2xl font-bold tracking-tight">{invoice.invoice_number}</h1>
+              <Badge variant={invoice.status === "paid" ? "default" : "secondary"} className="capitalize">
+                {invoiceStatusLabel(invoice.status)}
+              </Badge>
+              <Badge variant={canCollect ? "outline" : "destructive"}>
+                {isOpeningBalance ? "Opening balance" : invoice.code_enforced
+                  ? invoice.treatment_id ? "Case-sheet coded" : "Treatment catalog"
+                  : invoice.invoice_kind === "consultation"
+                    ? "Consultation"
+                    : "Legacy uncoded"}
+              </Badge>
+            </div>
+            <p className="text-sm text-muted-foreground mt-1">
+              {invoice.lead ? (
+                <Link href={`/patients/${invoice.lead.id}`} target="_blank" rel="noopener noreferrer" title="Opens in a new tab" className="hover:underline">
+                  {invoice.lead.name}
+                </Link>
+              ) : "—"}{" "}
+              · {invoice.branch?.name} · {fmtDate(invoice.invoice_date ?? invoice.issued_at ?? invoice.created_at)}
+            </p>
           </div>
-          <p className="text-sm text-muted-foreground mt-1">
-            {invoice.lead ? (
-              <Link href={`/patients/${invoice.lead.id}`} target="_blank" rel="noopener noreferrer" title="Opens in a new tab" className="hover:underline">
-                {invoice.lead.name}
-              </Link>
-            ) : "—"}{" "}
-            · {invoice.branch?.name} · {fmtDate(invoice.invoice_date ?? invoice.issued_at ?? invoice.created_at)}
-          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           {!voided && (
             <>
-              <WhatsAppInvoiceShare
+              {canManage && <WhatsAppInvoiceShare
                 invoiceId={invoice.id}
                 invoiceNumber={invoice.invoice_number}
                 patientName={invoice.lead?.name ?? null}
                 patientMobile={invoice.lead?.mobile ?? null}
-              />
+              />}
               <Button asChild variant="outline" size="sm">
                 <Link href={`/invoices/${invoice.id}/print`} target="_blank" rel="noreferrer" prefetch={false}>
                   <Printer className="h-4 w-4 mr-1" />
@@ -97,7 +105,7 @@ export default async function InvoiceDetailPage({
               </Button>
             </>
           )}
-          <InvoiceActions
+          {canManage && <InvoiceActions
             invoiceId={invoice.id}
             status={invoice.status}
             role={ctx.role}
@@ -106,9 +114,10 @@ export default async function InvoiceDetailPage({
             consultation={invoice.invoice_kind === "consultation"}
             hasPrimaryTreatment={Boolean(invoice.treatment_id)}
             hasPayments={invoice.payments.length > 0 || invoice.amount_paid > 0 || !!invoice.paid_at}
-          />
+          />}
         </div>
       </div>
+      {!canManage && <p className="rounded-md border bg-muted/40 p-3 text-sm">This invoice is read-only for your account.</p>}
 
       {voided && <div role="status" className="rounded-md border border-destructive p-3 text-sm">
         This invoice and its payments are excluded from totals. Any receipts below are retained for audit, not refunded. {invoice.void_reason && <>Reason: {invoice.void_reason}</>}
@@ -207,7 +216,7 @@ export default async function InvoiceDetailPage({
               </Table>
             </div>
           )}
-          {invoice.status !== "cancelled" && canCollect && invoice.payments.length > 0 && (
+          {canManage && invoice.status !== "cancelled" && canCollect && invoice.payments.length > 0 && (
             <div className="mt-3 space-y-2">
               {invoice.payments.map((payment) => <div key={`${payment.id}:${payment.version}`}>
                 <p className="mb-1 text-xs text-muted-foreground">{fmtDate(payment.received_at)} · {payment.payment_method.toUpperCase()} · {formatINR(payment.amount)}</p>
@@ -217,7 +226,7 @@ export default async function InvoiceDetailPage({
             </div>
           )}
           {invoice.amount_paid > 0 && <p className="text-sm text-muted-foreground">Editing the invoice does not change its receipts or refund payments.</p>}
-          {invoice.status !== "cancelled" && invoice.balance_due > 0 && canCollect && (
+          {canManage && invoice.status !== "cancelled" && invoice.balance_due > 0 && canCollect && (
             <div className="mt-6 border-t pt-4">
               <h2 className="mb-3 font-semibold">Record a payment</h2>
               <RecordPaymentForm key={invoice.version} invoiceId={invoice.id} balanceDue={invoice.balance_due}

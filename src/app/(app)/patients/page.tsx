@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getAuthContext } from "@/lib/auth/context";
 import { listLeads } from "@/data/leads";
-import { listMyBranches } from "@/data/branches";
+import { listBranches } from "@/data/branches";
 import { listLeadSources } from "@/data/catalogs";
 import { LeadStatusBadge } from "@/components/lead-status-badge";
 import { STATUS_LABELS } from "@/lib/leads/transitions";
@@ -34,13 +34,14 @@ export default async function PatientsPage({
     : undefined;
   const [{ leads, total, page, pageSize }, branches, sources] = await Promise.all([
     listLeads(ctx, {
+      shared: true,
       status,
       branchId: params.branch || undefined,
       sourceId: params.source || undefined,
       search: params.q || undefined,
       page: Number(params.page),
     }),
-    listMyBranches(ctx),
+    listBranches(ctx),
     listLeadSources(ctx),
   ]);
 

@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { Sheet, SheetContent, SheetTrigger, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
-import { BrandWordmark } from "@/components/brand";
+import { BrandLogo } from "@/components/brand";
 import { cn } from "@/lib/utils";
 import type { NavItem } from "@/components/nav-items";
 
@@ -131,7 +131,7 @@ export function MobileNav({
             onNavigate={() => setOpen(false)}
             className="inline-flex rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
           >
-            <BrandWordmark className="h-12" />
+            <BrandLogo className="size-16" />
           </Link>
         </div>
         <NavList nav={nav} adminNav={adminNav} onNavigate={() => setOpen(false)} />

@@ -1,62 +1,38 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
-import { BrandMark, BrandWordmark } from "@/components/brand";
+import { BrandLogo } from "@/components/brand";
+import { CLINIC_LOGO_PATH, CLINIC_LOGO_SIZE } from "@/lib/brand-assets";
 import { TIRUPUR_CLINIC } from "@/lib/clinic";
 
 afterEach(cleanup);
 
-describe("brand images", () => {
-  it("uses the navy wordmark by default so existing dark-surface calls remain compatible", () => {
-    render(<BrandWordmark className="h-12" preload />);
+describe("clinic logo", () => {
+  it("keeps the supplied PNG byte for byte", () => {
+    const source = readFileSync(path.join(process.cwd(), "public", CLINIC_LOGO_PATH.slice(1)));
+    expect(createHash("sha256").update(source).digest("hex"))
+      .toBe("de7bbee35bbd1dc78ee195156fbbaa75a9fe32ad147d9deba09feb6080fcdd48");
+  });
 
+  it("uses the original URL without optimized variants, at a stable square aspect ratio", () => {
+    render(<BrandLogo className="size-16" preload />);
     const logo = screen.getByRole("img", { name: TIRUPUR_CLINIC.brandName });
-    expect(logo).toHaveAttribute("src", expect.stringContaining("logo-on-navy"));
-    expect(logo).toHaveAttribute("width", "2000");
-    expect(logo).toHaveAttribute("height", "627");
-    expect(logo).toHaveClass("w-auto", "select-none", "h-12");
-    expect(logo).not.toHaveClass("h-9");
+    expect(logo).toHaveAttribute("src", CLINIC_LOGO_PATH);
+    expect(logo).not.toHaveAttribute("srcset");
+    expect(logo).toHaveAttribute("width", String(CLINIC_LOGO_SIZE));
+    expect(logo).toHaveAttribute("height", String(CLINIC_LOGO_SIZE));
+    expect(logo).toHaveClass("object-contain", "size-16");
+    expect(logo).not.toHaveClass("size-12");
     expect(logo).toHaveAttribute("draggable", "false");
-    expect(logo).not.toHaveAttribute("preload");
-    expect(document.head.querySelector('link[rel="preload"][as="image"]')).not.toBeNull();
+    expect(document.head.querySelector(`link[rel="preload"][as="image"][href="${CLINIC_LOGO_PATH}"]`)).not.toBeNull();
   });
 
-  it("selects the light-surface wordmark with stable intrinsic dimensions", () => {
-    render(<BrandWordmark surface="light" />);
-
-    const logo = screen.getByRole("img", { name: TIRUPUR_CLINIC.brandName });
-    expect(logo).toHaveAttribute("src", expect.stringContaining("logo-on-light"));
-    expect(logo).toHaveAttribute("width", "2000");
-    expect(logo).toHaveAttribute("height", "624");
-  });
-
-  it("renders decorative wordmarks with an empty alt and hides them from the accessibility tree", () => {
-    const { container } = render(<BrandWordmark decorative />);
-
-    expect(screen.queryByRole("img")).toBeNull();
-    const logo = container.querySelector("img");
-    expect(logo).toHaveAttribute("alt", "");
-    expect(logo).toHaveAttribute("aria-hidden", "true");
-  });
-
-  it("renders the compact mark as an informative, fixed-size brand image", () => {
-    render(<BrandMark className="size-11" sizes="44px" />);
-
-    const mark = screen.getByRole("img", { name: TIRUPUR_CLINIC.brandName });
-    expect(mark).toHaveAttribute("src", expect.stringContaining("kishors-dentistry-mark"));
-    expect(mark).toHaveAttribute("width", "512");
-    expect(mark).toHaveAttribute("height", "512");
-    expect(mark).toHaveAttribute("sizes", "44px");
-    expect(mark).toHaveClass("select-none", "size-11");
-    expect(mark).not.toHaveClass("size-9");
-  });
-
-  it("supports decorative compact marks", () => {
-    const { container } = render(<BrandMark decorative preload />);
-
-    expect(screen.queryByRole("img")).toBeNull();
-    const mark = container.querySelector("img");
-    expect(mark).toHaveAttribute("alt", "");
-    expect(mark).toHaveAttribute("aria-hidden", "true");
-    expect(mark).not.toHaveAttribute("preload");
+  it("does not announce the logo where an adjacent label already names its purpose", () => {
+    const { container } = render(<BrandLogo decorative />);
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(container.querySelector("img")).toHaveAttribute("alt", "");
+    expect(container.querySelector("img")).toHaveAttribute("aria-hidden", "true");
   });
 });

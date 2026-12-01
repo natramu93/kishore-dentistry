@@ -13,6 +13,9 @@ import {
   assertBranchAccess,
   assertInvoiceWriteAccess,
   canReadInvoice,
+  canReadSharedPatientHistory,
+  canCreateCrossBranchRecord,
+  canManageInvoiceRecord,
   canDelete,
   requireAnyRole,
 } from "@/lib/auth/guards";
@@ -45,7 +48,7 @@ const MAX_INVOICE_TOTAL = 9_999_999_999.99;
 export type InvoiceWithRefs = Invoice & {
   amount_paid: number;
   balance_due: number;
-  lead: { id: string; name: string; mobile: string | null; email: string | null } | null;
+  lead: { id: string; name: string; mobile: string | null; email: string | null; branch_id?: string; assignee_id?: string | null } | null;
   branch: {
     name: string;
     code: string;
@@ -61,6 +64,7 @@ type InvoiceScopeRow = Invoice & {
   lead: {
     id: string;
     name: string;
+    branch_id?: string;
     title: PatientTitle | null;
     mobile: string | null;
     email: string | null;
@@ -273,6 +277,8 @@ function toInvoiceDto(row: InvoiceScopeRow): Omit<InvoiceWithRefs, "amount_paid"
           name: patientDisplayName(row.lead),
           mobile: row.lead.mobile,
           email: row.lead.email,
+          branch_id: row.lead.branch_id ?? row.branch_id,
+          assignee_id: row.lead.assignee_id,
         }
       : null,
   };
@@ -322,6 +328,8 @@ export async function listInvoices(
   };
   const invoices = result.invoices
     .filter((invoice) =>
+      (opts.leadId && canReadSharedPatientHistory(ctx)) ||
+      (invoice.lead?.branch_id && invoice.lead.branch_id !== invoice.branch_id && canReadSharedPatientHistory(ctx)) ||
       canReadInvoice(ctx, {
         branch_id: invoice.branch_id,
         assignee_id: invoice.lead?.assignee_id ?? null,
@@ -337,13 +345,21 @@ async function loadInvoiceScope(id: string): Promise<InvoiceScopeRow | null> {
   const { data, error } = await db
     .from("invoices")
     .select(
-      "*, lead:leads(id, name, title, mobile, email, assignee_id), branch:branches(name, code, address, phone, company_name, invoice_email, gst_number)"
+      "*, lead:leads(id, name, title, mobile, email, branch_id, assignee_id), branch:branches(name, code, address, phone, company_name, invoice_email, gst_number)"
     )
     .eq("id", invoiceId)
     .is("deleted_at", null)
     .maybeSingle();
   if (error) throw error;
   return data as InvoiceScopeRow | null;
+}
+
+function assertExistingInvoiceWriteAccess(ctx: AuthContext, invoice: InvoiceScopeRow): void {
+  if (!canManageInvoiceRecord(ctx, {
+    branch_id: invoice.branch_id, assignee_id: invoice.lead?.assignee_id ?? null,
+  }, invoice.lead?.branch_id ?? invoice.branch_id)) {
+    throw new AuthorizationError("This invoice is read-only at your branch");
+  }
 }
 
 async function readInvoicePatientBalance(ctx: AuthContext, invoiceId: string): Promise<PatientInvoiceBalance> {
@@ -360,7 +376,7 @@ export async function getInvoice(
   const invoice = await loadInvoiceScope(id);
   if (!invoice) return null;
   if (
-    !canReadInvoice(ctx, {
+    !canReadSharedPatientHistory(ctx) && !canReadInvoice(ctx, {
       branch_id: invoice.branch_id,
       assignee_id: invoice.lead?.assignee_id ?? null,
     })
@@ -415,7 +431,7 @@ export async function recordInvoicePayment(
   requireAnyRole(ctx, INVOICE_ROLES, "Invoices access required");
   const invoice = await loadInvoiceScope(id);
   if (!invoice) throw new NotFoundError("Invoice");
-  assertInvoiceWriteAccess(ctx, { branch_id: invoice.branch_id, assignee_id: invoice.lead?.assignee_id ?? null });
+  assertExistingInvoiceWriteAccess(ctx, invoice);
   if (invoice.status === "paid") throw new ConflictError("This invoice is already paid");
   if (invoice.status === "cancelled") throw new ConflictError("Cancelled invoices cannot accept payments");
   if (!invoice.code_enforced && invoice.invoice_kind !== "consultation" && invoice.invoice_kind !== "opening_balance") {
@@ -440,7 +456,7 @@ async function writablePaymentInvoice(ctx: AuthContext, id: string) {
   requireAnyRole(ctx, INVOICE_ROLES, "Invoices access required");
   const invoice = await loadInvoiceScope(id);
   if (!invoice) throw new NotFoundError("Invoice");
-  assertInvoiceWriteAccess(ctx, { branch_id: invoice.branch_id, assignee_id: invoice.lead?.assignee_id ?? null });
+  assertExistingInvoiceWriteAccess(ctx, invoice);
   if (invoice.status === "cancelled") throw new ConflictError("Cancelled invoices cannot accept receipt changes");
   if (!invoice.code_enforced && invoice.invoice_kind !== "consultation" && invoice.invoice_kind !== "opening_balance") {
     throw new ConflictError("Legacy uncoded invoices cannot accept receipt changes");
@@ -523,6 +539,7 @@ export async function createInvoice(
   ctx: AuthContext,
   input: {
     lead_id: string;
+    branch_id?: string;
     invoice_date?: string;
     consulting_doctor_name: string;
     referring_doctor_name: string;
@@ -555,12 +572,17 @@ export async function createInvoice(
     .from("leads")
     .select("branch_id, assignee_id")
     .eq("id", leadId)
+    .is("deleted_at", null)
     .maybeSingle();
   if (leadResult.error) throw leadResult.error;
   if (!leadResult.data) throw new NotFoundError("Patient");
-  assertInvoiceWriteAccess(ctx, leadResult.data);
-  await validateCatalogTreatmentsForBranch(input.items, leadResult.data.branch_id);
-  const invoiceResult = await db.rpc("create_patient_invoice", {
+  const branchId = input.branch_id ? assertUuid(input.branch_id, "Billing branch") : leadResult.data.branch_id;
+  const crossBranch = branchId !== leadResult.data.branch_id;
+  if (crossBranch) {
+    if (!canCreateCrossBranchRecord(ctx, leadResult.data.branch_id, branchId)) throw new AuthorizationError("Choose your own branch for billing");
+  } else assertInvoiceWriteAccess(ctx, leadResult.data);
+  await validateCatalogTreatmentsForBranch(input.items, branchId);
+  const args = {
     p_lead_id: leadId,
     p_invoice_date: invoiceDate,
     p_consulting_doctor_name: consultingDoctorName,
@@ -579,7 +601,10 @@ export async function createInvoice(
       line_note: item.line_note?.trim() || null,
     })) as Json,
     p_actor: ctx.userId,
-  });
+  };
+  const invoiceResult = crossBranch
+    ? await db.rpc("create_cross_branch_invoice", { ...args, p_branch_id: branchId })
+    : await db.rpc("create_patient_invoice", args);
   if (invoiceResult.error) throwMappedDatabaseError(invoiceResult.error, "Invoice");
   return invoiceResult.data;
 }
@@ -648,10 +673,7 @@ export async function updateInvoiceStatus(
   const expectedVersion = validateExpectedVersion(expectedVersionValue);
   const invoice = await loadInvoiceScope(id);
   if (!invoice) throw new NotFoundError("Invoice");
-  assertInvoiceWriteAccess(ctx, {
-    branch_id: invoice.branch_id,
-    assignee_id: invoice.lead?.assignee_id ?? null,
-  });
+  assertExistingInvoiceWriteAccess(ctx, invoice);
   if (!invoice.code_enforced && invoice.invoice_kind !== "consultation") {
     throw new ConflictError(
       "Legacy uncoded invoices cannot be issued or marked paid. Create a coded invoice from a finalized case sheet."
@@ -693,10 +715,7 @@ export async function updateInvoice(
   const expectedVersion = validateExpectedVersion(input.expected_version);
   const invoice = await loadInvoiceScope(id);
   if (!invoice) throw new NotFoundError("Invoice");
-  assertInvoiceWriteAccess(ctx, {
-    branch_id: invoice.branch_id,
-    assignee_id: invoice.lead?.assignee_id ?? null,
-  });
+  assertExistingInvoiceWriteAccess(ctx, invoice);
   if (invoice.status === "cancelled") {
     throw new ConflictError("A voided invoice cannot be edited");
   }
@@ -745,7 +764,7 @@ export async function updateInvoice(
 export async function updateConsultationInvoice(ctx: AuthContext, id: string, input: { amount: number; notes?: string; invoice_date?: string; expected_version: number }) {
   const invoice = await loadInvoiceScope(id);
   if (!invoice) throw new NotFoundError("Invoice");
-  assertInvoiceWriteAccess(ctx, { branch_id: invoice.branch_id, assignee_id: invoice.lead?.assignee_id ?? null });
+  assertExistingInvoiceWriteAccess(ctx, invoice);
   if (invoice.invoice_kind !== "consultation" || invoice.status === "cancelled") throw new ConflictError("This invoice cannot be edited");
   if (!Number.isFinite(input.amount) || input.amount < invoice.discount_amount || input.amount > MAX_UNIT_PRICE || !hasAtMostTwoDecimals(input.amount)) throw new ValidationError("Enter a valid amount at least equal to the discount");
   if (input.notes && input.notes.length > 4000) throw new ValidationError("Invoice notes are too long");
@@ -768,7 +787,7 @@ export async function deleteInvoice(
   if (!canDelete(ctx.role)) {
     throw new AuthorizationError("Only Operations or Admin can delete invoices");
   }
-  assertBranchAccess(ctx, invoice.branch_id);
+  assertExistingInvoiceWriteAccess(ctx, invoice);
   if (invoice.status === "paid" || invoice.status === "cancelled") {
     throw new ConflictError("Use the admin void workflow to archive a paid or voided invoice");
   }

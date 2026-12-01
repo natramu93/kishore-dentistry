@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { getAuthContext } from "@/lib/auth/context";
+import { canManageInvoiceRecord } from "@/lib/auth/guards";
 import { getInvoice, listInvoiceEligibleTreatments, listInvoiceTreatmentCatalog } from "@/data/invoices";
 import { ConsultationInvoiceEditor } from "@/components/invoices/consultation-invoice-editor";
 import { InvoiceEditor } from "@/components/invoices/invoice-editor";
@@ -15,6 +16,8 @@ export default async function EditInvoicePage({
   const ctx = await getAuthContext();
   const invoice = await getInvoice(ctx, id);
   if (!invoice) notFound();
+  if (!canManageInvoiceRecord(ctx, { branch_id: invoice.branch_id, assignee_id: invoice.lead?.assignee_id ?? null },
+    invoice.lead?.branch_id ?? invoice.branch_id)) redirect(`/invoices/${invoice.id}`);
   if (invoice.invoice_kind === "opening_balance" || (!invoice.code_enforced && invoice.invoice_kind !== "consultation") || invoice.status === "cancelled") redirect(`/invoices/${invoice.id}`);
   const legacyPaidTotal = invoice.status === "paid" && invoice.payments.length === 0 && invoice.total > 0 ? Number(invoice.total) : undefined;
   if (invoice.invoice_kind === "consultation" && !invoice.code_enforced) return <div className="max-w-2xl space-y-4">

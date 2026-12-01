@@ -16,6 +16,7 @@ import {
   assertLeadWriteAccess,
   canReadCallLogs,
   canReadLead,
+  canReadSharedPatientHistory,
   canDelete,
 } from "@/lib/auth/guards";
 import {
@@ -49,6 +50,7 @@ export type LeadWithRefs = Lead & {
 };
 
 export type LeadFilters = {
+  shared?: boolean;
   status?: LeadStatus;
   branchId?: string;
   sourceId?: string;
@@ -58,7 +60,7 @@ export type LeadFilters = {
   pageSize?: number;
 };
 
-function scopedQuery(ctx: AuthContext) {
+function scopedQuery(ctx: AuthContext, shared = false) {
   let query = db
     .from("leads")
     .select(
@@ -66,6 +68,7 @@ function scopedQuery(ctx: AuthContext) {
       { count: "exact" }
     )
     .is("deleted_at", null);
+  if (shared && canReadSharedPatientHistory(ctx)) return query;
   if (ctx.role !== "admin") {
     query = query.in(
       "branch_id",
@@ -81,12 +84,13 @@ function scopedQuery(ctx: AuthContext) {
 
 export async function listLeads(ctx: AuthContext, filters: LeadFilters = {}) {
   const { page, pageSize } = normalizePagination(filters.page, filters.pageSize);
-  let query = scopedQuery(ctx);
+  const shared = filters.shared && canReadSharedPatientHistory(ctx);
+  let query = scopedQuery(ctx, shared);
 
   if (filters.status) query = query.eq("status", assertLeadStatus(filters.status));
   if (filters.branchId) {
     const branchId = assertUuid(filters.branchId, "Branch");
-    assertBranchAccess(ctx, branchId);
+    if (!shared) assertBranchAccess(ctx, branchId);
     query = query.eq("branch_id", branchId);
   }
   if (filters.sourceId) {
@@ -111,7 +115,7 @@ export async function listLeads(ctx: AuthContext, filters: LeadFilters = {}) {
 }
 
 export const getLead = cache(
-  async (ctx: AuthContext, id: string): Promise<LeadWithRefs | null> => {
+  async (ctx: AuthContext, id: string, shared = false): Promise<LeadWithRefs | null> => {
     const leadId = assertUuid(id, "Patient");
     const { data, error } = await db
       .from("leads")
@@ -122,7 +126,7 @@ export const getLead = cache(
       .is("deleted_at", null)
       .maybeSingle();
     if (error) throw error;
-    if (!data || !canReadLead(ctx, data)) return null;
+    if (!data || !(canReadLead(ctx, data) || (shared && canReadSharedPatientHistory(ctx)))) return null;
     return data as LeadWithRefs;
   }
 );
@@ -375,7 +379,7 @@ export async function getLeadActivity(ctx: AuthContext, leadIdValue: string, lim
 
 export async function getLeadRelated(ctx: AuthContext, leadIdValue: string) {
   const leadId = assertUuid(leadIdValue, "Patient");
-  const lead = await getLead(ctx, leadId);
+  const lead = await getLead(ctx, leadId, true);
   if (!lead) return null;
   const limit = 200;
 
@@ -400,12 +404,12 @@ export async function getLeadRelated(ctx: AuthContext, leadIdValue: string) {
       .limit(limit),
     db
       .from("invoices")
-      .select("*, payments:invoice_payments(amount, payment_method)", { count: "exact" })
+      .select("*, branch:branches(name), payments:invoice_payments(amount, payment_method)", { count: "exact" })
       .eq("lead_id", leadId)
       .is("deleted_at", null)
       .order("created_at", { ascending: false })
       .limit(limit),
-    canReadCallLogs(ctx)
+    canReadCallLogs(ctx) && canReadLead(ctx, lead)
       ? db
           .from("call_logs")
           .select("id, source_system, external_call_id, phone, caller_name, status, started_at, duration_seconds, summary")

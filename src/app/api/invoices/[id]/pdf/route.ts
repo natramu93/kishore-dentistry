@@ -1,6 +1,4 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { getInvoice } from "@/data/invoices";
 import { getAuthContext } from "@/lib/auth/context";
 import { assertActionRateLimit } from "@/lib/rate-limit";
@@ -9,6 +7,7 @@ import { TIRUPUR_CLINIC } from "@/lib/clinic";
 import { NotFoundError, PublicError } from "@/lib/errors";
 import { invoiceLineToothLabel } from "@/lib/invoice-lines";
 import { PAYMENT_METHODS, receivedAmountInWords } from "@/lib/invoice-receipts";
+import { embedClinicLogo } from "@/lib/pdf-brand";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -56,7 +55,7 @@ export async function GET(
     const pdf = await PDFDocument.create();
     const regular = await pdf.embedFont(StandardFonts.Helvetica);
     const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-    const logo = await pdf.embedPng(await readFile(path.join(process.cwd(), "public/brand/kishors-dentistry-mark.png")));
+    const logo = await embedClinicLogo(pdf);
     const pageSize: [number, number] = [595.28, 841.89];
     const margin = 32;
     const ink = rgb(0.08, 0.16, 0.25);
@@ -147,10 +146,10 @@ export async function GET(
       // Compact letterhead: address/contact information beside the logo, with
       // invoice metadata in its own column rather than stacked underneath.
       const metaX = 426;
-      const logoDimensions = logo.scale(s(46) / logo.width);
-      const logoY = top + s(5) - logoDimensions.height;
-      const brandX = margin + logoDimensions.width + s(8);
-      if (render) page.drawImage(logo, { x: margin, y: logoY, ...logoDimensions });
+      const logoSize = s(60);
+      const logoY = top + s(5) - logoSize;
+      const brandX = margin + logoSize + s(8);
+      if (render) page.drawPage(logo, { x: margin, y: logoY, width: logoSize, height: logoSize });
       let brandY = paragraph(issuerName, brandX, top, metaX - brandX - 16, s(12), bold, accent);
       for (const detail of [
         issuerAddress,

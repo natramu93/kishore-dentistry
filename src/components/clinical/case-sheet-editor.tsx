@@ -59,6 +59,7 @@ export type TreatmentCodeOption = {
 export type CaseSheetEditorProps = {
   leadId: string;
   appointmentId?: string | null;
+  branchId?: string;
   doctors: ClinicalDoctorOption[];
   doctorLocked?: boolean;
   treatmentCodes: TreatmentCodeOption[];
@@ -158,6 +159,7 @@ function localDateTimeNow(): string {
 export function CaseSheetEditor({
   leadId,
   appointmentId = null,
+  branchId,
   doctors,
   doctorLocked = false,
   treatmentCodes,
@@ -282,6 +284,7 @@ export function CaseSheetEditor({
     return {
       lead_id: leadId,
       appointment_id: appointmentId,
+      ...(branchId && { branch_id: branchId }),
       doctor_id: doctorId,
       visit_at: visitAt,
       chief_complaint: chiefComplaint,

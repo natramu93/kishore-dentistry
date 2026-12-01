@@ -96,6 +96,7 @@ function validateInvoiceTotal(
 const invoiceSchema = invoiceDetailsSchema
   .extend({
     lead_id: uuidSchema,
+    branch_id: uuidSchema.optional(),
     invoice_date: z.iso.date("Enter a valid invoice date").optional(),
     consulting_doctor_name: z.string().trim().min(1, "Enter the consulting doctor").max(200),
     referring_doctor_name: z.string().trim().min(1).max(200).default("No referring doctor"),
@@ -140,6 +141,7 @@ export async function createInvoiceAction(
     await invoiceMutationLimit(ctx.userId);
     const invoice = await invoices.createInvoice(ctx, {
       lead_id: parsed.data.lead_id,
+      ...(parsed.data.branch_id && { branch_id: parsed.data.branch_id }),
       invoice_date: parsed.data.invoice_date,
       consulting_doctor_name: parsed.data.consulting_doctor_name,
       referring_doctor_name: parsed.data.referring_doctor_name,

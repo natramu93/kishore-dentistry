@@ -271,6 +271,7 @@ export async function getMyPatientHistory(
       .from("appointments")
       .select("id, branch_id")
       .eq("lead_id", leadId)
+      .in("branch_id", ctx.branchIds)
       .eq("doctor_id", doctorId)
       .in("status", ["scheduled", "completed"])
       .limit(1)
@@ -279,6 +280,7 @@ export async function getMyPatientHistory(
       .from("treatments")
       .select("id, branch_id")
       .eq("lead_id", leadId)
+      .in("branch_id", ctx.branchIds)
       .eq("doctor_id", doctorId)
       .limit(1)
       .maybeSingle(),
@@ -294,7 +296,6 @@ export async function getMyPatientHistory(
     .from("case_sheets")
     .select("*, doctor:doctors(full_name), tooth_assessments(*), treatments(id), medical_history:case_sheet_medical_history(*, history:patient_medical_history_versions(*)), prescription_items(*), amendments:case_sheet_amendments(id, revision, reason, changed_by, changed_by_name, changed_at)", { count: "exact" })
     .eq("lead_id", leadId)
-    .eq("branch_id", relationship.branch_id)
     .order("visit_at", { ascending: false })
     .order("finalized_at", { ascending: false })
     .order("id", { ascending: false });
@@ -303,7 +304,6 @@ export async function getMyPatientHistory(
       .from("leads")
       .select("id, name, title, gender, email, dob, age, branch_id, branch:branches(name)")
       .eq("id", leadId)
-      .eq("branch_id", relationship.branch_id)
       .is("deleted_at", null)
       .maybeSingle(),
     sheetsQuery.range(from, from + pageSize - 1),
@@ -311,7 +311,6 @@ export async function getMyPatientHistory(
       .from("treatments")
       .select("id, treated_at, doctor:doctors(full_name), treatment_type:treatment_types(name, category)")
       .eq("lead_id", leadId)
-      .eq("branch_id", relationship.branch_id)
       .is("case_sheet_id", null)
       .order("treated_at", { ascending: false })
       .limit(200),
@@ -320,7 +319,6 @@ export async function getMyPatientHistory(
       .from("patient_medical_history_versions")
       .select("*")
       .eq("lead_id", leadId)
-      .eq("branch_id", relationship.branch_id)
       .order("recorded_at", { ascending: false })
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })

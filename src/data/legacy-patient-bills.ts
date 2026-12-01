@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { AuthContext } from "@/lib/auth/context";
-import { assertBranchAccess, canReadInvoice } from "@/lib/auth/guards";
+import { canReadSharedPatientHistory } from "@/lib/auth/guards";
 import { assertUuid, normalizePagination } from "@/lib/validation";
 import { AuthorizationError, NotFoundError } from "@/lib/errors";
 import { db } from "./db";
@@ -19,16 +19,15 @@ async function authorize(ctx: AuthContext, id: string) {
   if (ctx.role === "doctor") {
     const doctorId = ctx.doctorId;
     if (!doctorId) throw new AuthorizationError("Linked doctor access required");
-    assertBranchAccess(ctx, branchId);
     const [appointment, treatment] = await Promise.all([
-      db.from("appointments").select("id").eq("lead_id", leadId).eq("branch_id", branchId).eq("doctor_id", doctorId)
+      db.from("appointments").select("id").eq("lead_id", leadId).in("branch_id", ctx.branchIds).eq("doctor_id", doctorId)
         .in("status", ["scheduled", "completed"]).limit(1).maybeSingle(),
-      db.from("treatments").select("id").eq("lead_id", leadId).eq("branch_id", branchId).eq("doctor_id", doctorId).limit(1).maybeSingle(),
+      db.from("treatments").select("id").eq("lead_id", leadId).in("branch_id", ctx.branchIds).eq("doctor_id", doctorId).limit(1).maybeSingle(),
     ]);
     if (appointment.error) throw appointment.error;
     if (treatment.error) throw treatment.error;
     if (!appointment.data && !treatment.data) throw new NotFoundError("Patient history");
-  } else if (!canReadInvoice(ctx, lead.data)) {
+  } else if (!canReadSharedPatientHistory(ctx)) {
     throw new AuthorizationError("No access to patient billing history");
   }
   return { leadId, branchId };
@@ -41,7 +40,7 @@ export async function listLegacyPatientBills(ctx: AuthContext, id: string, pageV
     const table = db.from("legacy_patient_bills");
     const query = ctx.role === "doctor" ? table.select(serviceFields, { count: "exact" }) : table.select(billingFields, { count: "exact" });
     // Chart access alone does not grant access to a bill issued outside this user's centers.
-    if (ctx.role !== "admin") query.in("branch_id", ctx.branchIds);
+    if (ctx.role === "doctor") query.in("branch_id", ctx.branchIds);
     return query.eq("lead_id", leadId).eq("patient_branch_id", branchId)
       .order("billed_at", { ascending: false }).order("bill_number").order("branch_id")
       .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);

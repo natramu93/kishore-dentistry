@@ -5,6 +5,9 @@ import { getLead, listLeads } from "@/data/leads";
 import { listInvoiceTreatmentCatalog, getPatientInvoiceSummary } from "@/data/invoices";
 import { patientDisplayName } from "@/lib/patient-demographics";
 import { listDoctors } from "@/data/catalogs";
+import { listMyBranches } from "@/data/branches";
+import { canAccessBranch, canCreateCrossBranchRecord } from "@/lib/auth/guards";
+import { RecordCenterPicker } from "@/components/patients/record-center-picker";
 import { InvoiceEditor } from "@/components/invoices/invoice-editor";
 import { consultationInvoicePreset } from "@/lib/invoice-lines";
 import { Button } from "@/components/ui/button";
@@ -17,13 +20,15 @@ export const metadata = { title: "New Invoice — Dr. Kishor's Dentistry CRM" };
 export default async function NewInvoicePage({
   searchParams,
 }: {
-  searchParams: Promise<{ lead?: string; q?: string; preset?: string }>;
+  searchParams: Promise<{ lead?: string; q?: string; preset?: string; branch?: string }>;
 }) {
   const params = await searchParams;
   const ctx = await getAuthContext();
+  if (ctx.role === "doctor") notFound();
   if (!params.lead) {
     const { leads, total } = await listLeads(ctx, {
       search: params.q,
+      shared: true,
       pageSize: 20,
     });
 
@@ -76,22 +81,30 @@ export default async function NewInvoicePage({
     );
   }
 
-  const lead = await getLead(ctx, params.lead);
+  const lead = await getLead(ctx, params.lead, true);
   if (!lead) notFound();
+  const branches = await listMyBranches(ctx);
+  if (params.branch && !branches.some((branch) => branch.id === params.branch)) notFound();
+  const branchId = params.branch ?? (canAccessBranch(ctx, lead.branch_id) ? lead.branch_id : branches.length === 1 ? branches[0].id : undefined);
+  if (!branchId) {
+    return <RecordCenterPicker branches={branches} href={(branch) => `/invoices/new?${new URLSearchParams({ lead: lead.id, branch, ...(params.preset && { preset: params.preset }) })}`} />;
+  }
+  const crossBranch = branchId !== lead.branch_id;
+  if (crossBranch && !canCreateCrossBranchRecord(ctx, lead.branch_id, branchId)) notFound();
   const [treatmentOptions, doctors, invoiceSummary] = await Promise.all([
-    listInvoiceTreatmentCatalog(ctx, lead.branch_id),
-    listDoctors(ctx, { branchId: lead.branch_id }),
+    listInvoiceTreatmentCatalog(ctx, branchId),
+    listDoctors(ctx, { branchId }),
     getPatientInvoiceSummary(ctx, lead.id),
   ]);
   const preset = params.preset === "consultation" ? consultationInvoicePreset(treatmentOptions) : null;
-  const needsAssignment = ctx.role === "front_office" && lead.assignee_id !== ctx.userId;
+  const needsAssignment = !crossBranch && ctx.role === "front_office" && lead.assignee_id !== ctx.userId;
 
   return (
     <div className="max-w-3xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">New invoice</h1>
         <p className="text-sm text-muted-foreground">
-          For {patientDisplayName(lead)} · {lead.branch?.name}
+          For {patientDisplayName(lead)} · Billing center: {branches.find((branch) => branch.id === branchId)?.name ?? lead.branch?.name}
         </p>
       </div>
       <Button asChild variant="outline" size="sm"><Link href={`/patients/${lead.id}#patient-invoices`}>Back to patient invoices</Link></Button>
@@ -106,6 +119,7 @@ export default async function NewInvoicePage({
         key={`${lead.id}:${params.preset === "consultation" ? "consultation" : "standard"}`}
         mode="create"
         leadId={lead.id}
+        branchId={crossBranch ? branchId : undefined}
         treatmentCatalog={[]}
         treatmentOptions={treatmentOptions}
         initialItems={preset ? [preset] : []}

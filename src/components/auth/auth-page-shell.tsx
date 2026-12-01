@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { BrandWordmark } from "@/components/brand";
+import { BrandLogo } from "@/components/brand";
 
 type AuthPageShellProps = {
   title: string;
@@ -23,9 +23,8 @@ export function AuthPageShell({
     >
       <div className="w-full max-w-sm">
         <header className="mb-6 text-center sm:mb-8">
-          <BrandWordmark
-            surface="navy"
-            className="mx-auto mb-4 h-auto w-full max-w-52 select-none"
+          <BrandLogo
+            className="mx-auto mb-4 size-24 sm:size-32"
             preload
           />
           <h1
