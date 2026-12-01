@@ -142,7 +142,7 @@ export async function getReportsData(
     p_to: to,
     p_branch_id: branchId ?? null,
     p_doctor_id: doctorId ?? null,
-  }), db.rpc("get_report_payment_collections", {
+  }), db.rpc("get_report_payment_collections_by_center", {
     p_actor: ctx.userId,
     p_from: from,
     p_to: to,

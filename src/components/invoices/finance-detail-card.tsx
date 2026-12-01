@@ -10,8 +10,8 @@ import { Button } from "@/components/ui/button";
 import { fmtDate, formatINR } from "@/lib/tz";
 import { PAYMENT_LABELS } from "@/lib/reports/collections";
 
-export function FinanceDetailCard({ label, amount, filters, source, metric = "receipts", accent = "border-l-emerald-400" }: {
-  label: string; amount: number; filters: FinanceFilters; source: "invoices" | "reports"; metric?: FinanceMetric; accent?: string;
+export function FinanceDetailCard({ label, contextLabel, amount, filters, source, metric = "receipts", accent = "border-l-emerald-400" }: {
+  label: string; contextLabel?: string; amount: number; filters: FinanceFilters; source: "invoices" | "reports"; metric?: FinanceMetric; accent?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [details, setDetails] = useState<FinancialDetail>();
@@ -40,13 +40,13 @@ export function FinanceDetailCard({ label, amount, filters, source, metric = "re
   }}>
     <DialogTrigger render={<button type="button"
       className={`w-full rounded-xl border border-l-4 bg-card p-4 text-left shadow-sm hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${accent}`} />}>
-      <span className="block text-sm text-muted-foreground">{label}</span>
+      <span className="block text-sm text-muted-foreground">{label}{contextLabel && <span className="sr-only"> for {contextLabel}</span>}</span>
       <span className="block break-words text-xl font-bold sm:text-2xl">{formatINR(amount)}</span>
       <span className="block text-xs text-muted-foreground">View line items</span>
     </DialogTrigger>
     <DialogContent className="sm:max-w-6xl">
       <DialogHeader>
-        <DialogTitle>{label} — line items</DialogTitle>
+        <DialogTitle>{label}{contextLabel ? ` — ${contextLabel}` : ""} — line items</DialogTitle>
         <DialogDescription>
           {metric === "receipts" ? "Payments by receipt date, independently of invoice date." : "Billed line items and adjustments by invoice date."}
           {" "}Voided and archived invoices are excluded.

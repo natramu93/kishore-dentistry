@@ -17,8 +17,10 @@ describe("report revenue", () => {
     rpc.mockImplementation((name: string) => {
       const data = name === "get_report_aggregates"
         ? [{ by_doctor: [], by_center: [], by_day: [], by_treatment: [], totals: { leads: 2, appointments: 1, followUps: 0, revenue: 900 } }]
-        : name === "get_report_payment_collections"
-          ? [{ day: receiptDay, amount: 40, method: "cash" }, { day: receiptDay, amount: 60, method: "upi" }]
+        : name === "get_report_payment_collections_by_center"
+          ? [{ branch_id: branch, branch_name: "Test Center", receipts: [
+            { day: receiptDay, amount: 40, method: "cash" }, { day: receiptDay, amount: 60, method: "upi" },
+          ] }]
           : { rows: ["doctor", "center", "day", "month", "category", "treatment"].map((dimension) => ({
             dimension, key: dimension, label: dimension, invoices: 1, value: 500,
           })), subtotal: 500, discounts: 50, tax: 0, net: 450, invoices: 1 };
@@ -26,12 +28,13 @@ describe("report revenue", () => {
     });
 
     const report = await getReportsData(ctx, { from: start, to: end, branchId: branch });
-    expect(rpc).toHaveBeenCalledWith("get_report_payment_collections", {
+    expect(rpc).toHaveBeenCalledWith("get_report_payment_collections_by_center", {
       p_actor: actor, p_from: "2026-11-14T18:30:00.000Z", p_to: "2026-11-15T18:30:00.000Z", p_branch_id: branch,
     });
     expect(report.totals.revenue).toBe(100);
     expect(report.collections.byDay).toEqual([expect.objectContaining({ key: receiptDay, amount: 100, cash: 40, upi: 60 })]);
     expect(report.collections.byMonth).toEqual([expect.objectContaining({ key: "2026-11", amount: 100 })]);
+    expect(report.collections.byCenter).toMatchObject([{ branchId: branch, total: { amount: 100, cash: 40, upi: 60 } }]);
     expect(report.invoiceValues).toMatchObject({ subtotal: 500, net: 450 });
   });
 });

@@ -1,5 +1,5 @@
 import type { ReportsData, ReportRow } from "@/data/reports";
-import { PAYMENT_METHODS, PAYMENT_LABELS } from "./collections";
+import type { CollectionRow } from "./collections";
 
 type CsvValue = string | number;
 
@@ -27,6 +27,10 @@ function reportRows(section: string, rows: ReportRow[]): CsvValue[][] {
   ]);
 }
 
+function collectionRow(section: string, center: string, row: CollectionRow): CsvValue[] {
+  return [section, row.key, "", "", "", row.upi, row.cash, row.card, row.neft, row.amount, "", "", "", center];
+}
+
 /** Build a patient-safe aggregate export that opens cleanly in Excel. */
 export function buildReportCsv(data: ReportsData): string {
   const rows: CsvValue[][] = [
@@ -42,9 +46,11 @@ export function buildReportCsv(data: ReportsData): string {
     ...reportRows("By center", data.byCenter),
     ...reportRows("By day", data.byDay),
     ...data.invoiceValues.rows.map((row) => [`Invoice value by ${row.dimension}`, row.label, "", "", row.value, "", "", "", "", ""] as CsvValue[]),
-    ...data.collections.byDay.map((row) => ["Receipts by date", row.key, "", "", "", row.upi, row.cash, row.card, row.neft, row.amount] as CsvValue[]),
-    ...data.collections.byMonth.map((row) => ["Receipts by month", row.key, "", "", "", row.upi, row.cash, row.card, row.neft, row.amount] as CsvValue[]),
-    ...PAYMENT_METHODS.map((method) => ["Receipts by method", PAYMENT_LABELS[method], "", "", "", ...PAYMENT_METHODS.map((column) => column === method ? data.collections.total[method] : 0), data.collections.total[method]] as CsvValue[]),
+    ...data.collections.byCenter.flatMap((center) => [
+      collectionRow("Receipts by center", center.branchName, center.total),
+      ...center.byDay.map((row) => collectionRow("Receipts by date", center.branchName, row)),
+      ...center.byMonth.map((row) => collectionRow("Receipts by month", center.branchName, row)),
+    ]),
     [
       "Overall",
       "Total",
@@ -57,8 +63,8 @@ export function buildReportCsv(data: ReportsData): string {
   ];
 
   // Separate columns for invoice adjustments; do not mislabel them as treatment value.
-  rows[0].push("Invoice discounts (INR)", "Invoice tax (INR)", "Net billed (INR)");
-  for (const row of rows.slice(1)) row.push("", "", "");
+  rows[0].push("Invoice discounts (INR)", "Invoice tax (INR)", "Net billed (INR)", "Center");
+  for (const row of rows.slice(1)) while (row.length < rows[0].length) row.push("");
   rows[rows.length - 1].splice(10, 3, data.invoiceValues.discounts, data.invoiceValues.tax, data.invoiceValues.net);
 
   return `\uFEFF${rows

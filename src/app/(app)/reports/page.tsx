@@ -265,29 +265,49 @@ export default async function ReportsPage({
       <Card className="border-l-4 border-l-emerald-400">
         <CardContent className="pt-5">
           <h2 className="mb-1 text-base font-semibold">Revenue received by payment method</h2>
-          <p className="mb-4 text-sm text-muted-foreground">Payments count on their receipt date, including backdated or corrected receipts and split payments. Receipts on voided or archived invoices are excluded. Center and date filters apply; the doctor filter does not apply to receipts.</p>
-          <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {PAYMENT_METHODS.map((method) => <FinanceDetailCard key={method} label={PAYMENT_LABELS[method]} amount={data.collections.total[method]} filters={{ ...financeFilters, method }} source="reports" />)}
+          <p className="mb-4 text-sm text-muted-foreground">Payments are grouped by the center that issued the invoice and counted on the receipt date. Voided and archived invoices are excluded. The doctor filter does not apply to receipts.</p>
+          <div className="space-y-4">
+            {data.collections.byCenter.length === 0 && <p className="text-sm text-muted-foreground">No centers to report for these filters.</p>}
+            {data.collections.byCenter.map((center) => (
+              <section key={center.branchId} aria-labelledby={`collections-${center.branchId}`} className="min-w-0 space-y-3 rounded-xl border p-3 sm:p-4">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 print:break-after-avoid">
+                  <h3 id={`collections-${center.branchId}`} className="font-semibold">{center.branchName}</h3>
+                  <p className="text-sm">Total received: <strong>{formatINR(center.total.amount)}</strong></p>
+                </div>
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                  {PAYMENT_METHODS.map((method) => (
+                    <FinanceDetailCard key={method} label={PAYMENT_LABELS[method]} contextLabel={center.branchName}
+                      amount={center.total[method]} filters={{ from: fromValue, to: toValue, branch: center.branchId, method }} source="reports" />
+                  ))}
+                </div>
+                {center.byDay.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No payments received in this date range.</p>
+                ) : (
+                  <Tabs defaultValue="collection-day" className="print:block">
+                    <TabsList className="mb-4 print:hidden" aria-label={`Revenue period for ${center.branchName}`}>
+                      <TabsTrigger value="collection-day">By Date</TabsTrigger>
+                      <TabsTrigger value="collection-month">By Month</TabsTrigger>
+                    </TabsList>
+                    <TabsContent value="collection-day"><CollectionTable rows={center.byDay} total={center.total} monthly={false} centerName={center.branchName} /></TabsContent>
+                    <TabsContent value="collection-month"><CollectionTable rows={center.byMonth} total={center.total} monthly centerName={center.branchName} /></TabsContent>
+                  </Tabs>
+                )}
+              </section>
+            ))}
           </div>
-          <Tabs defaultValue="collection-day" className="print:block">
-            <TabsList className="mb-4 print:hidden"><TabsTrigger value="collection-day">By Date</TabsTrigger><TabsTrigger value="collection-month">By Month</TabsTrigger></TabsList>
-            <TabsContent value="collection-day"><CollectionTable rows={data.collections.byDay} total={data.collections.total} monthly={false} /></TabsContent>
-            <TabsContent value="collection-month"><CollectionTable rows={data.collections.byMonth} total={data.collections.total} monthly /></TabsContent>
-          </Tabs>
         </CardContent>
       </Card>
     </div>
   );
 }
 
-function CollectionTable({ rows, total, monthly }: { rows: CollectionRow[]; total: CollectionRow; monthly: boolean }) {
-  const cells = (row: CollectionRow) => <>{PAYMENT_METHODS.map((method) => <TableCell key={method} className="text-right whitespace-nowrap">{formatINR(row[method])}</TableCell>)}<TableCell className="text-right whitespace-nowrap font-semibold">{formatINR(row.amount)}</TableCell></>;
+function CollectionTable({ rows, total, monthly, centerName }: { rows: CollectionRow[]; total: CollectionRow; monthly: boolean; centerName: string }) {
+  const cells = (row: CollectionRow) => <>{PAYMENT_METHODS.map((method) => <TableCell key={method} data-sort-value={row[method]} className="text-right whitespace-nowrap">{formatINR(row[method])}</TableCell>)}<TableCell data-sort-value={row.amount} className="text-right whitespace-nowrap font-semibold">{formatINR(row.amount)}</TableCell></>;
   return (
-    <Table aria-label={`Revenue received by ${monthly ? "month" : "date"} and payment method`}>
+    <Table aria-label={`${centerName} revenue received by ${monthly ? "month" : "date"} and payment method`}>
       <TableHeader><TableRow><TableHead>{monthly ? "Month" : "Date"}</TableHead>{PAYMENT_METHODS.map((method) => <TableHead key={method} className="text-right">{PAYMENT_LABELS[method]}</TableHead>)}<TableHead className="text-right">Total received</TableHead></TableRow></TableHeader>
       <TableBody>
-        {rows.length === 0 && <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground">No payments received in this date range</TableCell></TableRow>}
-        {rows.map((row) => <TableRow key={row.key}><TableCell className="whitespace-nowrap">{formatInTimeZone(`${row.key}${monthly ? "-01" : ""}T12:00:00Z`, CLINIC_TZ, monthly ? "MMM yyyy" : "d MMM yyyy")}</TableCell>{cells(row)}</TableRow>)}
+        {rows.map((row) => <TableRow key={row.key}><TableCell data-sort-value={row.key} className="whitespace-nowrap">{formatInTimeZone(`${row.key}${monthly ? "-01" : ""}T12:00:00Z`, CLINIC_TZ, monthly ? "MMM yyyy" : "d MMM yyyy")}</TableCell>{cells(row)}</TableRow>)}
         <TableRow data-sort-fixed className="bg-muted/40 font-semibold"><TableCell>Total</TableCell>{cells(total)}</TableRow>
       </TableBody>
     </Table>
