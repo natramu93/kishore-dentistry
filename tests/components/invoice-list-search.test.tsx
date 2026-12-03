@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import InvoicesPage from "@/app/(app)/invoices/page";
 import { listInvoices } from "@/data/invoices";
 import { getLead } from "@/data/leads";
+import { listMyBranches } from "@/data/branches";
 import { financeDetailsAction } from "@/actions/finance-details";
 
 vi.mock("@/lib/auth/context", () => ({ getAuthContext: vi.fn().mockResolvedValue({ role: "admin" }) }));
@@ -20,6 +21,16 @@ it("shows the titled patient name in the filtered invoice heading", async () => 
   vi.mocked(getLead).mockResolvedValueOnce({ id: patientId, name: "TEST PATIENT", title: "Ms" } as NonNullable<Awaited<ReturnType<typeof getLead>>>);
   render(await InvoicesPage({ searchParams: Promise.resolve({ lead: patientId }) }));
   expect(screen.getByRole("link", { name: "Ms. Test Patient" })).toHaveAttribute("href", `/patients/${patientId}#patient-invoices`);
+});
+
+it("carries the selected billing center into invoice creation", async () => {
+  const branch = "20000000-0000-4000-8000-000000000002";
+  vi.mocked(listMyBranches).mockResolvedValueOnce([
+    { id: branch, name: "Billing Center" },
+  ] as Awaited<ReturnType<typeof listMyBranches>>);
+  render(await InvoicesPage({ searchParams: Promise.resolve({ branch }) }));
+  expect(screen.getByLabelText("Billing center")).toHaveValue(branch);
+  expect(screen.getByRole("link", { name: "Create invoice" })).toHaveAttribute("href", `/invoices/new?branch=${branch}`);
 });
 
 it.each(["Test Patient", "90000-01234", "TUP-2026-00042"])("keeps invoice search %s in the form, results, next page, and CSV", async (q) => {

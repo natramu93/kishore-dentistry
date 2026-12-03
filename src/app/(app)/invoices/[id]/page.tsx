@@ -83,7 +83,7 @@ export default async function InvoiceDetailPage({
                   {invoice.lead.name}
                 </Link>
               ) : "—"}{" "}
-              · {invoice.branch?.name} · {fmtDate(invoice.invoice_date ?? invoice.issued_at ?? invoice.created_at)}
+              · Billing center: {invoice.branch?.name ?? "Not recorded"} · {fmtDate(invoice.invoice_date ?? invoice.issued_at ?? invoice.created_at)}
             </p>
           </div>
         </div>

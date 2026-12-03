@@ -41,6 +41,10 @@ export default async function InvoicesPage({
 
   const branches = await listMyBranches(ctx);
   const { dates: dateFilter, options } = invoiceListFilters(params);
+  const newInvoiceParams = new URLSearchParams({
+    ...(patient && { lead: patient.id }),
+    ...(options.branchId && branches.some((branch) => branch.id === options.branchId) && { branch: options.branchId }),
+  });
   const invoiceResult = dateFilter.error ? { invoices: [], total: 0, page: 1, pageSize: 25,
     collections: { upi: 0, cash: 0, card: 0, neft: 0, amount: 0 } } : await listInvoices(ctx, {
     ...options,
@@ -84,7 +88,7 @@ export default async function InvoicesPage({
         </div>
         {ctx.role !== "doctor" && (
           <Button asChild>
-            <Link href={patient ? `/invoices/new?lead=${patient.id}` : "/invoices/new"}>Create invoice</Link>
+            <Link href={newInvoiceParams.size ? `/invoices/new?${newInvoiceParams}` : "/invoices/new"}>Create invoice</Link>
           </Button>
         )}
       </div>
@@ -105,7 +109,7 @@ export default async function InvoicesPage({
         <InvoiceDateFilters key={`${dateFilter.mode}:${params.from}:${params.to}`} mode={dateFilter.mode} from={params.from ?? clinicToday()} to={params.to ?? clinicToday()} />
         {(ctx.role === "admin" || branches.length > 1) && (
           <div className="space-y-1">
-            <label htmlFor="invoice-branch" className="text-xs text-muted-foreground">Center</label>
+            <label htmlFor="invoice-branch" className="text-xs text-muted-foreground">Billing center</label>
             <select
               id="invoice-branch"
               name="branch"
@@ -163,7 +167,7 @@ export default async function InvoicesPage({
           <TableRow>
             <TableHead aria-sort={sortState("number")}>{sortHeading("Invoice #", "number")}</TableHead>
             <TableHead aria-sort={sortState("patient")}>{sortHeading("Patient", "patient")}</TableHead>
-            <TableHead aria-sort={sortState("center")} className="hidden md:table-cell">{sortHeading("Center", "center")}</TableHead>
+            <TableHead aria-sort={sortState("center")} className="hidden md:table-cell">{sortHeading("Billing center", "center")}</TableHead>
             <TableHead aria-sort={sortState("date")} className="hidden md:table-cell">{sortHeading("Invoice date", "date")}</TableHead>
             <TableHead aria-sort={sortState("total")}>{sortHeading("Total", "total")}</TableHead>
             <TableHead aria-sort={sortState("received")} className="hidden sm:table-cell">{sortHeading("Received in range", "received")}</TableHead>

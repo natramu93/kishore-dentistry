@@ -6,7 +6,7 @@ import { listInvoiceTreatmentCatalog, getPatientInvoiceSummary } from "@/data/in
 import { patientDisplayName } from "@/lib/patient-demographics";
 import { listDoctors } from "@/data/catalogs";
 import { listMyBranches } from "@/data/branches";
-import { canAccessBranch, canCreateCrossBranchRecord } from "@/lib/auth/guards";
+import { canCreateCrossBranchRecord } from "@/lib/auth/guards";
 import { RecordCenterPicker } from "@/components/patients/record-center-picker";
 import { InvoiceEditor } from "@/components/invoices/invoice-editor";
 import { consultationInvoicePreset } from "@/lib/invoice-lines";
@@ -25,6 +25,13 @@ export default async function NewInvoicePage({
   const params = await searchParams;
   const ctx = await getAuthContext();
   if (ctx.role === "doctor") notFound();
+  const branches = await listMyBranches(ctx);
+  const selectedBranch = branches.find((branch) => branch.id === params.branch);
+  if (params.branch && !selectedBranch) notFound();
+  const billingHref = (lead: string, branch?: string) => `/invoices/new?${new URLSearchParams({
+    lead, ...(branch && { branch }), ...(params.preset === "consultation" && { preset: params.preset }),
+  })}`;
+
   if (!params.lead) {
     const { leads, total } = await listLeads(ctx, {
       search: params.q,
@@ -41,6 +48,8 @@ export default async function NewInvoicePage({
           </p>
         </div>
         <form action="/invoices/new" method="get" className="flex flex-wrap items-end gap-3">
+          {selectedBranch && <input type="hidden" name="branch" value={selectedBranch.id} />}
+          {params.preset === "consultation" && <input type="hidden" name="preset" value="consultation" />}
           <div className="min-w-60 flex-1 space-y-1">
             <Label htmlFor="invoice-patient-search">Find patient</Label>
             <Input
@@ -63,7 +72,7 @@ export default async function NewInvoicePage({
                 </p>
               </div>
               <Button asChild size="sm">
-                <Link href={`/invoices/new?lead=${encodeURIComponent(lead.id)}`}>Create invoice</Link>
+                <Link href={billingHref(lead.id, selectedBranch?.id)}>Create invoice</Link>
               </Button>
             </div>
           ))}
@@ -83,12 +92,13 @@ export default async function NewInvoicePage({
 
   const lead = await getLead(ctx, params.lead, true);
   if (!lead) notFound();
-  const branches = await listMyBranches(ctx);
-  if (params.branch && !branches.some((branch) => branch.id === params.branch)) notFound();
-  const branchId = params.branch ?? (canAccessBranch(ctx, lead.branch_id) ? lead.branch_id : branches.length === 1 ? branches[0].id : undefined);
-  if (!branchId) {
-    return <RecordCenterPicker branches={branches} href={(branch) => `/invoices/new?${new URLSearchParams({ lead: lead.id, branch, ...(params.preset && { preset: params.preset }) })}`} />;
+  const billingBranch = selectedBranch ?? (branches.length === 1 ? branches[0] : undefined);
+  if (!billingBranch) {
+    return <RecordCenterPicker branches={branches} href={(branch) => billingHref(lead.id, branch)}
+      title="Choose the billing center"
+      description={`Choose the center issuing the invoice for ${patientDisplayName(lead)}. The invoice and its payments are credited to that center, regardless of where the patient registered.`} />;
   }
+  const branchId = billingBranch.id;
   const crossBranch = branchId !== lead.branch_id;
   if (crossBranch && !canCreateCrossBranchRecord(ctx, lead.branch_id, branchId)) notFound();
   const [treatmentOptions, doctors, invoiceSummary] = await Promise.all([
@@ -104,10 +114,17 @@ export default async function NewInvoicePage({
       <div>
         <h1 className="text-2xl font-bold tracking-tight">New invoice</h1>
         <p className="text-sm text-muted-foreground">
-          For {patientDisplayName(lead)} · Billing center: {branches.find((branch) => branch.id === branchId)?.name ?? lead.branch?.name}
+          For {patientDisplayName(lead)} · Billing center: {billingBranch.name}
         </p>
+        {crossBranch && lead.branch?.name && <p className="text-sm text-muted-foreground">Registered center: {lead.branch.name}</p>}
+        <p className="text-sm text-muted-foreground">This invoice and its payments are credited to the billing center.</p>
       </div>
-      <Button asChild variant="outline" size="sm"><Link href={`/patients/${lead.id}#patient-invoices`}>Back to patient invoices</Link></Button>
+      <div className="flex flex-wrap gap-2">
+        <Button asChild variant="outline" size="sm"><Link href={`/patients/${lead.id}#patient-invoices`}>Back to patient invoices</Link></Button>
+        {branches.length > 1 && <Button asChild variant="outline" size="sm">
+          <Link href={billingHref(lead.id)}>Change billing center</Link>
+        </Button>}
+      </div>
       {needsAssignment && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950/20 dark:text-amber-100" role="status">
         This patient is not assigned to you yet. <Link href={`/patients/${lead.id}`} className="font-medium underline underline-offset-4">Return to the patient and claim the patient record</Link> before creating an invoice.
       </p>}
@@ -116,10 +133,10 @@ export default async function NewInvoicePage({
           : "No active general consultation is configured for this center. Choose a treatment below, or ask the center admin to configure it."}
       </p>}
       {!needsAssignment && <InvoiceEditor
-        key={`${lead.id}:${params.preset === "consultation" ? "consultation" : "standard"}`}
+        key={`${lead.id}:${branchId}:${params.preset === "consultation" ? "consultation" : "standard"}`}
         mode="create"
         leadId={lead.id}
-        branchId={crossBranch ? branchId : undefined}
+        branchId={branchId}
         treatmentCatalog={[]}
         treatmentOptions={treatmentOptions}
         initialItems={preset ? [preset] : []}
