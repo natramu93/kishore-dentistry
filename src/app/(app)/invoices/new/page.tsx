@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getAuthContext } from "@/lib/auth/context";
 import { getLead, listLeads } from "@/data/leads";
-import { listInvoiceTreatmentCatalog, getPatientInvoiceSummary } from "@/data/invoices";
+import { listInvoiceEligibleTreatments, listInvoiceTreatmentCatalog, getPatientInvoiceSummary } from "@/data/invoices";
 import { patientDisplayName } from "@/lib/patient-demographics";
 import { listDoctors } from "@/data/catalogs";
 import { listMyBranches } from "@/data/branches";
@@ -10,6 +10,7 @@ import { canCreateCrossBranchRecord } from "@/lib/auth/guards";
 import { RecordCenterPicker } from "@/components/patients/record-center-picker";
 import { InvoiceEditor } from "@/components/invoices/invoice-editor";
 import { consultationInvoicePreset } from "@/lib/invoice-lines";
+import { formatClinicalSite } from "@/lib/clinical";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -101,13 +102,14 @@ export default async function NewInvoicePage({
   const branchId = billingBranch.id;
   const crossBranch = branchId !== lead.branch_id;
   if (crossBranch && !canCreateCrossBranchRecord(ctx, lead.branch_id, branchId)) notFound();
-  const [treatmentOptions, doctors, invoiceSummary] = await Promise.all([
+  const needsAssignment = !crossBranch && ctx.role === "front_office" && lead.assignee_id !== ctx.userId;
+  const [treatmentOptions, doctors, invoiceSummary, completedVisits] = await Promise.all([
     listInvoiceTreatmentCatalog(ctx, branchId),
     listDoctors(ctx, { branchId }),
     getPatientInvoiceSummary(ctx, lead.id),
+    needsAssignment ? [] : listInvoiceEligibleTreatments(ctx, lead.id, branchId),
   ]);
   const preset = params.preset === "consultation" ? consultationInvoicePreset(treatmentOptions) : null;
-  const needsAssignment = !crossBranch && ctx.role === "front_office" && lead.assignee_id !== ctx.userId;
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -137,7 +139,11 @@ export default async function NewInvoicePage({
         mode="create"
         leadId={lead.id}
         branchId={branchId}
-        treatmentCatalog={[]}
+        treatmentCatalog={completedVisits.map((item) => ({
+          id: item.id, code: item.treatment_code, name: item.treatment_name,
+          site_label: formatClinicalSite(item), visit_label: fmtDate(item.performed_at),
+          quantity: item.quantity, unit_price: item.cost ?? 0,
+        }))}
         treatmentOptions={treatmentOptions}
         initialItems={preset ? [preset] : []}
         doctorNames={[...new Set(doctors.map((doctor) => doctor.full_name))]}

@@ -33,9 +33,10 @@ export type CodedInvoiceItem = {
 
 export type EligibleInvoiceTreatment = {
   id: string;
-  code: string;
+  code: string | null;
   name: string;
   site_label: string;
+  visit_label?: string;
   quantity: number;
   unit_price: number;
 };
@@ -146,8 +147,8 @@ export function InvoiceEditor({
   const paymentEditIssue = mode === "edit" ? invoicePaymentEditIssue(total, amountReceived, legacyPaidTotal) : undefined;
   const available = useMemo(() => {
     const selectedIds = new Set(items.map((item) => item.treatment_id));
-    return mode === "edit" ? treatmentCatalog.filter((item) => !selectedIds.has(item.id)) : [];
-  }, [items, mode, treatmentCatalog]);
+    return treatmentCatalog.filter((item) => !selectedIds.has(item.id));
+  }, [items, treatmentCatalog]);
   const catalogOptions = useMemo(() => treatmentOptions.map((option) => ({
     value: `catalog:${option.id}`,
     label: `${option.is_general_consultation ? "General consultation" : option.name}${option.category ? ` — ${option.category}` : ""}`,
@@ -155,7 +156,11 @@ export function InvoiceEditor({
   })), [treatmentOptions]);
   const searchOptions = useMemo(() => [
     ...catalogOptions,
-    ...available.map((item) => ({ value: `case:${item.id}`, label: `${item.code} — ${item.name} — ${item.site_label}` })),
+    ...available.map((item) => ({
+      value: `case:${item.id}`,
+      label: [item.code, item.name, item.site_label, item.visit_label ? `Case sheet · ${item.visit_label}` : "Case sheet"]
+        .filter(Boolean).join(" — "),
+    })),
   ], [catalogOptions, available]);
   const existingEdit = items.find((item) => item.rowKey === editingKey);
   const linkedEdit = Boolean(existingEdit?.treatment_id);
@@ -355,7 +360,7 @@ export function InvoiceEditor({
               Patient invoice
             </p>
             <p className="mt-1 text-xs">
-              Create this invoice independently of the case sheet. Choose one or more treatments from this center’s treatment list; a completed treatment record is not required.
+              No ICD code is required. Choose from this center’s treatment list or select a completed case-sheet entry, including a clinical review.
             </p>
           </div>
 
@@ -409,7 +414,7 @@ export function InvoiceEditor({
 
             {searchOptions.length === 0 && !existingEdit ? (
               <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/20 dark:text-amber-100">
-                No active treatments are configured for this center. Ask a center admin to update the treatment list.
+                No active catalog treatments or completed, unbilled case-sheet entries are available for this center.
               </p>
             ) : (
               <fieldset ref={entryRef} disabled={pending} className="min-w-0 space-y-3 rounded-lg border p-3"
@@ -419,7 +424,7 @@ export function InvoiceEditor({
                   <div className="col-span-full min-w-0 space-y-1.5 lg:col-span-1">
                     <Label htmlFor={linkedEdit ? undefined : `${idPrefix}-treatment`}>Treatment</Label>
                     {linkedEdit ? (
-                      <p className="break-words text-sm font-medium">{draft.treatment_code} · {draft.description}</p>
+                      <p className="break-words text-sm font-medium">{draft.treatment_code && `${draft.treatment_code} · `}{draft.description}</p>
                     ) : (
                       <TreatmentSearch key={entryVersion} id={`${idPrefix}-treatment`} value={draftSelection}
                         options={searchOptions} onChange={selectTreatment} disabled={pending}

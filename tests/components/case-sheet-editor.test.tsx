@@ -57,7 +57,7 @@ describe("simplified CaseSheetEditor", () => {
     fillVisit();
     fireEvent.click(screen.getByRole('button', { name: 'Plan for selected teeth' }));
     const treatment = screen.getByRole('group', { name: 'Treatment 1' });
-    fireEvent.change(within(treatment).getByRole('combobox', { name: 'Approved dental code' }), { target: { value: search } });
+    fireEvent.change(within(treatment).getByRole('combobox', { name: /Approved dental code/ }), { target: { value: search } });
     fireEvent.click(within(treatment).getByRole('option', { name: new RegExp(`${code}.*ICD-9-CM procedure`) }));
     expect(within(treatment).getByText(`Code attached: ${code} (ICD-9-CM procedure)`)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save case sheet' }));
@@ -72,7 +72,7 @@ describe("simplified CaseSheetEditor", () => {
     fillVisit();
     fireEvent.click(screen.getByRole('button', { name: 'Plan for selected teeth' }));
     const treatment = screen.getByRole('group', { name: 'Treatment 1' });
-    const codeInput = within(treatment).getByRole('combobox', { name: 'Approved dental code' });
+    const codeInput = within(treatment).getByRole('combobox', { name: /Approved dental code/ });
     fireEvent.change(codeInput, { target: { value: 'scaling' } });
     expect(codeInput).toHaveValue('scaling');
     fireEvent.click(within(treatment).getByRole('option', { name: /K03.6/ }));
@@ -102,7 +102,7 @@ describe("simplified CaseSheetEditor", () => {
     expect(mocks.finalize).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent("Confirm this planned work was completed");
     const treatment = screen.getByRole("group", { name: "Treatment 1" });
-    expect(within(treatment).getByRole("combobox", { name: "Approved dental code" })).toBeDisabled();
+    expect(within(treatment).getByRole("combobox", { name: /Approved dental code/ })).toBeDisabled();
     fireEvent.change(within(treatment).getByRole("combobox", { name: "Treatment status" }), { target: { value: "completed" } });
     fireEvent.click(within(treatment).getByText("Selected teeth: 26, 36 · change"));
     expect(within(treatment).getByRole("button", { name: /^16,/ })).toBeDisabled();
@@ -172,7 +172,7 @@ describe("simplified CaseSheetEditor", () => {
     }} />);
     fireEvent.change(screen.getByLabelText("Treatment notes"), { target: { value: "Clarified outcome" } });
     expect(screen.queryByRole("button", { name: "Remove treatment 1" })).not.toBeInTheDocument();
-    expect(screen.getByText("Saved treatments remain in history; edit details within the 24-hour window.")).toBeInTheDocument();
+    expect(screen.getByText("Previous versions of saved treatments remain in history.")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Reason for amendment"), { target: { value: "Clarify treatment outcome" } });
     fireEvent.click(screen.getByRole("button", { name: "Save case sheet" }));
     await waitFor(() => expect(mocks.amend).toHaveBeenCalledWith(expect.objectContaining({
@@ -201,10 +201,12 @@ describe("simplified CaseSheetEditor", () => {
       prescriptions: [], toothAssessments: [], treatments: [],
     };
     render(<CaseSheetEditor {...props} initialValues={initialValues} caseSheetId="00000000-0000-4000-8000-000000000004" expectedVersion={2} />);
-    const originalTime=screen.getByLabelText("Original visit date and time");
-    expect(originalTime).toHaveValue("29 Sep 2026, 10:00 AM IST");
-    expect(originalTime).toHaveAttribute("type","text");
-    expect(originalTime).toHaveAttribute("readonly");
+    const visit = within(screen.getByRole("group", { name: "Visit date and time (IST)" }));
+    expect(visit.getByLabelText("Date")).toHaveValue("2026-09-29");
+    expect(visit.getByLabelText("Hour")).toHaveValue("10");
+    expect(visit.getByLabelText("AM / PM")).toHaveValue("AM");
+    fireEvent.change(visit.getByLabelText("Date"), { target: { value: "2026-09-25" } });
+    fireEvent.change(visit.getByLabelText("AM / PM"), { target: { value: "PM" } });
     expect(screen.getByText("Original diagnosis")).toBeInTheDocument();
     expect(screen.getByText("Original plan")).toBeInTheDocument();
     fillVisit();
@@ -213,7 +215,29 @@ describe("simplified CaseSheetEditor", () => {
     await waitFor(() => expect(mocks.amend).toHaveBeenCalledWith(expect.objectContaining({
       diagnosis: "Original diagnosis", plan: "Original plan", expected_version: 2,
       findings: "Examined teeth; discussed observation and restoration options.",
-      visit_at:"2026-09-29T10:00",
+      visit_at: "2026-09-25T22:00",
+    })));
+  });
+
+  it("saves a backdated, completed review note without an ICD code", async () => {
+    render(<CaseSheetEditor {...props} />);
+    fillVisit();
+    const visit = within(screen.getByRole("group", { name: "Visit date and time (IST)" }));
+    fireEvent.change(visit.getByLabelText("Date"), { target: { value: "2026-01-08" } });
+    fireEvent.change(visit.getByLabelText("Hour"), { target: { value: "12" } });
+    fireEvent.change(visit.getByLabelText("Minute"), { target: { value: "30" } });
+    fireEvent.change(visit.getByLabelText("AM / PM"), { target: { value: "PM" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add review note" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save case sheet" }));
+    expect(screen.getByLabelText("Treatment notes")).toHaveAttribute("aria-invalid", "true");
+    expect(mocks.finalize).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Treatment notes"), { target: { value: "Healing reviewed. No further treatment needed." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save case sheet" }));
+    await waitFor(() => expect(mocks.finalize).toHaveBeenCalledWith(expect.objectContaining({
+      visit_at: "2026-01-08T12:30",
+      treatments: [expect.objectContaining({
+        treatment_code: null, status: "completed", notes: "Healing reviewed. No further treatment needed.",
+      })],
     })));
   });
 
@@ -222,7 +246,7 @@ describe("simplified CaseSheetEditor", () => {
     fillVisit();
     fireEvent.click(screen.getByRole("button", { name: "Plan for selected teeth" }));
     const treatment = screen.getByRole("group", { name: "Treatment 1" });
-    fireEvent.focus(within(treatment).getByRole("combobox", { name: "Approved dental code" }));
+    fireEvent.focus(within(treatment).getByRole("combobox", { name: /Approved dental code/ }));
     fireEvent.click(within(treatment).getByRole("option", { name: /K02.9/ }));
     expect(within(treatment).getByText("Selected teeth: 16, 26 · change")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save case sheet" }));

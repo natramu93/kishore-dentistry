@@ -8,21 +8,29 @@ import { joinClinicClock, splitClinicClock, type ClinicClockParts } from "@/lib/
 const selectClass = "h-11 w-full min-w-0 rounded-lg border border-input bg-transparent px-2 text-base outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 md:text-sm";
 
 /** Explicit AM/PM controls do not depend on the device's native clock preference. */
-export function ClinicDateTimeInput({ id, name, label, defaultValue = "", required = false, disabled = false }: {
+export function ClinicDateTimeInput({ id, name, label, defaultValue = "", required = false, disabled = false, help, invalid, onValueChange }: {
   id: string;
   name: string;
   label: string;
   defaultValue?: string;
   required?: boolean;
   disabled?: boolean;
+  help?: string;
+  invalid?: boolean;
+  onValueChange?: (value: string) => void;
 }) {
   const [parts, setParts] = useState(() => splitClinicClock(defaultValue));
-  const change = (patch: Partial<ClinicClockParts>) => setParts((previous) => ({ ...previous, ...patch }));
-  let value = "";
-  try { value = joinClinicClock(parts); } catch { /* Native controls flag incomplete/invalid dates. */ }
-  return <fieldset disabled={disabled} className="space-y-2" aria-describedby={`${id}-help`}>
+  const valueOf = (input: ClinicClockParts) => {
+    try { return joinClinicClock(input); } catch { return ""; }
+  };
+  const change = (patch: Partial<ClinicClockParts>) => {
+    const next = { ...parts, ...patch };
+    setParts(next);
+    onValueChange?.(valueOf(next));
+  };
+  return <fieldset disabled={disabled} className="space-y-2" aria-describedby={`${id}-help`} aria-invalid={invalid || undefined}>
     <legend className="text-sm font-medium">{label}</legend>
-    <input type="hidden" name={name} value={value} disabled={disabled} />
+    <input type="hidden" name={name} value={valueOf(parts)} disabled={disabled} />
     <div className="grid gap-3">
       <div className="space-y-1.5">
         <Label htmlFor={id}>Date</Label>
@@ -54,6 +62,6 @@ export function ClinicDateTimeInput({ id, name, label, defaultValue = "", requir
         </div>
       </div>
     </div>
-    <p id={`${id}-help`} className="text-xs text-muted-foreground">Choose any time, including outside clinic hours. 12-hour clock · Indian Standard Time (IST). 12 AM is midnight; 12 PM is noon.</p>
+    <p id={`${id}-help`} className="text-xs text-muted-foreground">{help ?? "Choose any time, including outside clinic hours. 12-hour clock · Indian Standard Time (IST). 12 AM is midnight; 12 PM is noon."}</p>
   </fieldset>;
 }

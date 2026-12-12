@@ -63,8 +63,9 @@ begin
     end if;
     if (select status from crm.appointments where id=v_appointment) <> 'completed'
        or (select scheduled_at from crm.appointments where id=v_appointment) is distinct from v_scheduled
-       or abs(extract(epoch from (v_sheet.visit_at-now()))) > 30 then
-      raise exception 'case-sheet save changed appointment timing or failed to record server time';
+       or v_sheet.visit_at is distinct from (now()-interval '10 years')
+       or v_sheet.finalized_at is distinct from now() then
+      raise exception 'case-sheet save did not keep visit, appointment and finalization times independent';
     end if;
     v_original_visit := v_sheet.visit_at;
 

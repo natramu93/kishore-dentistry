@@ -7,6 +7,7 @@ import { caseSheetPayloadSchema } from "@/lib/clinical";
 import { z } from "zod";
 import * as caseSheets from "@/data/case-sheets";
 import { runActionWithValue, type ActionResult } from "./util";
+import { clinicTimeToUtc } from "@/lib/tz";
 
 export async function finalizeCaseSheetAction(
   input: unknown
@@ -27,9 +28,7 @@ export async function finalizeCaseSheetAction(
     });
     const result = await caseSheets.finalizeCaseSheet(ctx, {
       ...parsed.data,
-      // The browser value is display-only. The database trigger also replaces
-      // this with its own clock value so direct RPC calls cannot backdate it.
-      visit_at: new Date().toISOString(),
+      visit_at: clinicTimeToUtc(parsed.data.visit_at),
     });
     revalidatePath(`/patients/${result.lead_id}`);
     revalidatePath(`/my-patients/${result.lead_id}`);
@@ -64,7 +63,10 @@ export async function amendCaseSheetAction(
       limit: 20,
       windowMs: 5 * 60_000,
     });
-    const result = await caseSheets.amendCaseSheet(ctx, parsed.data);
+    const result = await caseSheets.amendCaseSheet(ctx, {
+      ...parsed.data,
+      visit_at: clinicTimeToUtc(parsed.data.visit_at),
+    });
     revalidatePath(`/patients/${result.lead_id}`);
     revalidatePath(`/my-patients/${result.lead_id}`);
     revalidatePath(`/case-sheets/${result.id}/edit`);

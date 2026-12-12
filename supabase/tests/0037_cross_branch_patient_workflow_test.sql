@@ -9,6 +9,7 @@ declare
   v_billing_rows jsonb;
   v_items jsonb; v_treatments jsonb;
   v_today date := (now() at time zone 'Asia/Kolkata')::date;
+  v_review_at timestamptz := now() - interval '2 days';
 begin
   insert into auth.users(id,email,raw_user_meta_data) values
     (v_admin,'cross-admin@example.test','{"full_name":"Test Admin"}'),
@@ -49,6 +50,14 @@ begin
     not exists(select 1 from crm.leads l where l.id=v_patient and l.branch_id=v_home and l.status='appointment_booked') or
     not exists(select 1 from crm.appointments a where a.id=v_appointment and a.branch_id=v_home and a.status='scheduled') then
     raise exception 'Cross-center treatment changed the registered patient or booking, or used the wrong care center';
+  end if;
+  select * into v_visit from crm.finalize_cross_branch_visit(v_patient,v_care,v_doctor,v_review_at,
+    'Clinical review','Healing checked',null,null,'reviewed_none',true,'{}',null,'[]',
+    jsonb_build_array(((v_treatments->0) - 'treatment_code') || jsonb_build_object('notes','Healing checked')),'[]',v_front);
+  if v_visit.visit_at is distinct from v_review_at or v_visit.branch_id <> v_care or v_visit.appointment_id is not null
+    or not exists(select 1 from crm.treatments t where t.case_sheet_id=v_visit.id and t.branch_id=v_care
+      and t.treatment_code is null and t.performed_at=v_review_at) then
+    raise exception 'Backdated uncoded review was not saved at the treating center';
   end if;
   v_billing_rows := crm.get_invoice_activity(v_front,jsonb_build_object('patient',v_patient),1,25,'created',true);
   if (v_billing_rows->>'total')::int <> 2

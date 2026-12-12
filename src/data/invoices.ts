@@ -87,7 +87,7 @@ export type InvoiceCatalogTreatment = Pick<TreatmentType, "id" | "name" | "categ
 
 export type InvoiceEligibleTreatment = {
   id: string;
-  treatment_code: string;
+  treatment_code: string | null;
   treatment_name: string;
   treatment_category: string | null;
   site_scope: string;
@@ -216,7 +216,8 @@ export async function listInvoiceTreatmentCatalog(ctx: AuthContext, branchIdValu
 
 export async function listInvoiceEligibleTreatments(
   ctx: AuthContext,
-  leadIdValue: string
+  leadIdValue: string,
+  billingBranchId?: string,
 ): Promise<InvoiceEligibleTreatment[]> {
   requireAnyRole(ctx, INVOICE_ROLES, "Invoices access required");
   const leadId = assertUuid(leadIdValue, "Patient");
@@ -228,7 +229,12 @@ export async function listInvoiceEligibleTreatments(
     .maybeSingle();
   if (leadResult.error) throw leadResult.error;
   if (!leadResult.data) throw new NotFoundError("Patient");
-  assertInvoiceWriteAccess(ctx, leadResult.data);
+  const branchId = billingBranchId ? assertUuid(billingBranchId, "Billing branch") : leadResult.data.branch_id;
+  if (branchId === leadResult.data.branch_id) {
+    assertInvoiceWriteAccess(ctx, leadResult.data);
+  } else if (!canCreateCrossBranchRecord(ctx, leadResult.data.branch_id, branchId)) {
+    throw new AuthorizationError("Choose your own branch for billing");
+  }
 
   const { data, error } = await db
     .from("treatments")
@@ -236,10 +242,10 @@ export async function listInvoiceEligibleTreatments(
       "id, treatment_code, treatment_name, treatment_category, site_scope, site_detail, tooth_number, tooth_numbers, surfaces, quantity, cost, performed_at, clinical_status, case_sheet:case_sheets!inner(finalized_at), invoice_items(id, active_billing)"
     )
     .eq("lead_id", leadId)
-    .eq("branch_id", leadResult.data.branch_id)
+    .eq("branch_id", branchId)
     .eq("clinical_status", "completed")
-    .not("treatment_code", "is", null)
-    .not("case_sheet_id", "is", null)
+    .not("performed_at", "is", null)
+    .not("case_sheet.finalized_at", "is", null)
     .order("performed_at", { ascending: false })
     .limit(200);
   if (error) throw error;
@@ -247,8 +253,8 @@ export async function listInvoiceEligibleTreatments(
     .filter((row) => !row.invoice_items?.some((item) => item.active_billing))
     .map((row) => ({
       id: row.id,
-      treatment_code: row.treatment_code!,
-      treatment_name: row.treatment_name!,
+      treatment_code: row.treatment_code,
+      treatment_name: row.treatment_name ?? "Clinical review",
       treatment_category: row.treatment_category,
       site_scope: row.site_scope!,
       site_detail: row.site_detail,
@@ -556,9 +562,6 @@ export async function createInvoice(
   const invoiceDate = assertDateOnly(input.invoice_date ?? clinicToday(), "Invoice date");
   const consultingDoctorName = validateInvoiceDoctor(input.consulting_doctor_name, "Consulting");
   const referringDoctorName = validateInvoiceDoctor(input.referring_doctor_name, "Referring");
-  if (input.items.some((item) => !item.treatment_type_id || item.treatment_id)) {
-    throw new ValidationError("New invoices must use treatments from this center’s treatment list");
-  }
   validateInvoiceInput(input.items, input.tax_rate);
   if (input.notes && input.notes.length > 4_000) {
     throw new ValidationError("Invoice notes are too long");
@@ -676,7 +679,7 @@ export async function updateInvoiceStatus(
   assertExistingInvoiceWriteAccess(ctx, invoice);
   if (!invoice.code_enforced && invoice.invoice_kind !== "consultation") {
     throw new ConflictError(
-      "Legacy uncoded invoices cannot be issued or marked paid. Create a coded invoice from a finalized case sheet."
+      "Legacy invoices cannot be issued or marked paid. Create a new invoice from the treatment list or a completed case-sheet entry."
     );
   }
   if (invoice.status === status) return;
@@ -721,7 +724,7 @@ export async function updateInvoice(
   }
   if (!invoice.code_enforced && invoice.invoice_kind !== "consultation") {
     throw new ConflictError(
-      "Legacy invoices cannot be edited. Create a new invoice from finalized coded treatments."
+      "Legacy invoices cannot be edited. Create a new patient invoice instead."
     );
   }
   if (invoice.version !== expectedVersion) {

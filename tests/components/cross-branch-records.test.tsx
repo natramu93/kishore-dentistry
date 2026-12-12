@@ -2,7 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import NewInvoicePage from "@/app/(app)/invoices/new/page";
 import NewCaseSheetPage from "@/app/(app)/case-sheets/new/page";
-import { listInvoiceTreatmentCatalog } from "@/data/invoices";
+import { listInvoiceEligibleTreatments, listInvoiceTreatmentCatalog } from "@/data/invoices";
 import { getCaseSheetFormContext } from "@/data/case-sheets";
 import { listDoctors } from "@/data/catalogs";
 import { getAuthContext } from "@/lib/auth/context";
@@ -31,6 +31,7 @@ vi.mock("@/data/leads", () => ({ getLead: vi.fn().mockResolvedValue({ id: ids.pa
 vi.mock("@/data/branches", () => ({ listMyBranches: vi.fn().mockResolvedValue([{ id: ids.branch, name: "Care Center" }]) }));
 vi.mock("@/data/catalogs", () => ({ listDoctors: vi.fn().mockResolvedValue([]), listMedicationSuggestions: vi.fn().mockResolvedValue([]) }));
 vi.mock("@/data/invoices", () => ({
+  listInvoiceEligibleTreatments: vi.fn().mockResolvedValue([]),
   listInvoiceTreatmentCatalog: vi.fn().mockResolvedValue([]),
   getPatientInvoiceSummary: vi.fn().mockResolvedValue({ balance_due: 400 }),
 }));
@@ -58,6 +59,7 @@ it("uses the visiting branch's invoice catalog without requiring reassignment", 
   expect(screen.getByText(/Billing center: Care Center/)).toBeVisible();
   expect(screen.queryByText(/not assigned to you/)).toBeNull();
   expect(listInvoiceTreatmentCatalog).toHaveBeenCalledWith(expect.any(Object), ids.branch);
+  expect(listInvoiceEligibleTreatments).toHaveBeenCalledWith(expect.any(Object), ids.patient, ids.branch);
   expect(listDoctors).toHaveBeenCalledWith(expect.any(Object), { branchId: ids.branch });
 });
 

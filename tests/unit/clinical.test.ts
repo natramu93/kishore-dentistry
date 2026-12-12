@@ -200,7 +200,7 @@ describe("dental treatment site validation", () => {
     }).valid).toBe(false);
   });
 
-  it("requires an approved treatment-code format", () => {
+  it("allows uncoded reviews with notes and checks the code format when supplied", () => {
     const baseTreatment = {
       status: "completed" as const,
       site_scope: "tooth" as const,
@@ -210,6 +210,11 @@ describe("dental treatment site validation", () => {
       surfaces: ["occlusal" as const],
       notes: "",
     };
+    expect(caseSheetTreatmentSchema.safeParse(baseTreatment).success).toBe(false);
+    expect(caseSheetTreatmentSchema.parse({ ...baseTreatment, notes: "Review of healing" }).treatment_code).toBeNull();
+    expect(caseSheetTreatmentSchema.safeParse({
+      ...baseTreatment, notes: "Review of healing", treatment_code: null,
+    }).success).toBe(true);
     expect(caseSheetTreatmentSchema.safeParse({
       ...baseTreatment,
       treatment_code: "K02.9",

@@ -68,10 +68,6 @@ export default async function MyPatientHistoryPage({
     getPatientTreatmentProgress(ctx, id),
     listLegacyPatientBills(ctx, id, Number(queryParams.legacyPage)),
   ]);
-  // This authenticated Server Component renders per request; the DB rechecks on save.
-  // eslint-disable-next-line react-hooks/purity
-  const pageRenderedAt = Date.now();
-
   return (
     <div className="mx-auto max-w-7xl space-y-5">
       <Button asChild variant="ghost" size="sm">
@@ -160,7 +156,7 @@ export default async function MyPatientHistoryPage({
         <div>
           <h2 id="digital-history-heading" className="text-lg font-semibold">Visits, case sheets &amp; files</h2>
           <p className="text-sm text-muted-foreground">
-            Amend your signed case sheet within 24 hours. Older visits stay read-only; record further care in a new appointment. Treatment progress is independent of billing.
+            Amend your signed case sheet when a correction is needed. Record further care as a new visit. Treatment progress is independent of billing.
           </p>
         </div>
         {caseSheets.length === 0 && (
@@ -203,7 +199,7 @@ export default async function MyPatientHistoryPage({
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <CaseSheetEditLink caseSheetId={sheet.id} finalizedAt={sheet.finalized_at} canEdit={canManageClinicalFiles} now={pageRenderedAt} />
+                    <CaseSheetEditLink caseSheetId={sheet.id} canEdit={canManageClinicalFiles} />
                     <Badge variant="secondary">Finalized · v{sheet.version ?? 1}</Badge>
                   </div>
                 </div>

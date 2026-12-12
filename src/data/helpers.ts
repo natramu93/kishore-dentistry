@@ -13,7 +13,7 @@ import type { CommentEntity, Json } from "@/lib/database.types";
 // Expose only known, actionable clinical validation messages, never raw SQL details.
 const treatmentPlanErrors = new Map([
   ["A signed treatment cannot be linked to a different plan", "The original treatment-plan link cannot be changed after saving. Keep the original plan and correct only this visit’s details."],
-  ["A plan with recorded later care cannot change its code, site or status", "This plan already has treatment recorded at a later visit. Keep its original code and teeth; corrections belong to the later visit within its 24-hour edit window."],
+  ["A plan with recorded later care cannot change its code, site or status", "This plan already has treatment recorded at a later visit. Keep its original code and teeth; correct the later visit instead."],
   ["Select an earlier pending plan for this patient with the same code and surfaces", "This treatment no longer matches the selected earlier plan. Refresh the patient and choose the pending work again."],
   ["Complete only teeth from the selected plan", "Choose only the remaining teeth from the selected treatment plan."],
   ["These planned teeth already have a recorded completion. Refresh the patient.", "These teeth have already been marked treated for this plan. Refresh the patient and select only the remaining teeth."],
@@ -43,6 +43,10 @@ export function throwMappedDatabaseError(
     throw new ConflictError("The doctor already has an overlapping appointment");
   }
   if (code === "P0002") throw new NotFoundError(resource);
+  if (resource === "Invoice" && code === "23505" &&
+    /invoice_items_treatment_unique_idx|case-sheet treatment can appear only once/.test(databaseMessage)) {
+    throw new ConflictError("A selected case-sheet entry is already on an active invoice. Refresh and select another entry.");
+  }
   if (code === "42501") {
     if (/only the treating doctor may amend prescriptions/i.test(databaseMessage)) {
       throw new AuthorizationError(databaseMessage);
@@ -53,6 +57,9 @@ export function throwMappedDatabaseError(
     throw new AuthorizationError();
   }
   if (code === "23514" || code === "22023" || code === "55000") {
+    if (resource === "Invoice" && databaseMessage === "linked invoice lines require a completed entry for this patient at the billing center") {
+      throw new ConflictError("Select a completed case-sheet entry for this patient at the billing center.");
+    }
     if (resource === "Invoice" && code === "22023" && [
       "invoice total cannot be less than the amount already received",
       "a historical paid invoice without receipts can be edited, but its total cannot change",
@@ -66,8 +73,11 @@ export function throwMappedDatabaseError(
     if (resource === "Case sheet") {
       const planMessage = treatmentPlanErrors.get(databaseMessage);
       if (planMessage) throw new ConflictError(planMessage);
-      if (/case-sheet amendment window has expired/i.test(databaseMessage)) {
-        throw new ConflictError("Case sheets can only be amended within 24 hours of finalization.");
+      if (databaseMessage === "Visit date and time cannot be in the future") {
+        throw new ValidationError(databaseMessage);
+      }
+      if (databaseMessage === "A clinical note is required when the dental code is omitted") {
+        throw new ValidationError(databaseMessage);
       }
       if (/a treatment linked to an invoice or file cannot be (changed|removed)/i.test(databaseMessage)) {
         throw new ConflictError(databaseMessage);

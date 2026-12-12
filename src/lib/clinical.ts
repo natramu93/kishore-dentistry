@@ -289,7 +289,7 @@ export const treatmentSiteSchema = z.object({
 export const caseSheetTreatmentSchema = z.object({
   treatment_id: z.string().uuid("Treatment reference is invalid").nullable().optional(),
   planned_treatment_id: z.string().uuid("Plan reference is invalid").nullable().optional(),
-  treatment_code: z.string().trim().regex(dentalCodePattern, "Select a valid dental code"),
+  treatment_code: z.string().trim().regex(dentalCodePattern, "Select a valid dental code").nullable().default(null),
   status: z.enum(["planned", "completed"]),
   site_scope: z.enum(TREATMENT_SITE_SCOPES),
   site_detail: z.string().trim().max(40).nullable(),
@@ -298,6 +298,9 @@ export const caseSheetTreatmentSchema = z.object({
   surfaces: z.array(z.enum(DENTAL_SURFACES)).max(DENTAL_SURFACES.length),
   notes: z.string().trim().max(2_000),
 }).superRefine((treatment, context) => {
+  if (!treatment.treatment_code && !treatment.notes) {
+    context.addIssue({ code: "custom", path: ["notes"], message: "Enter a note for a review or treatment without a dental code" });
+  }
   if (treatment.planned_treatment_id && treatment.status !== "completed") {
     context.addIssue({ code: "custom", path: ["status"], message: "Confirm this planned work was completed at this visit, or remove it to keep the original plan pending" });
   }

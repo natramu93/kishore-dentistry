@@ -1036,10 +1036,6 @@ export type Database = {
       };
     };
     Functions: {
-      case_sheet_amendment_window_open: {
-        Args: { p_case_sheet_id: string };
-        Returns: boolean;
-      };
       current_tooth_assessments: {
         Args: { p_lead_id: string };
         Returns: ToothAssessment[];
@@ -1092,6 +1088,10 @@ export type Database = {
           p_prescriptions: Json;
           p_actor: string;
         };
+        Returns: CaseSheet;
+      };
+      amend_clinical_visit_with_date: {
+        Args: Database["crm"]["Functions"]["amend_clinical_visit"]["Args"] & { p_visit_at: string };
         Returns: CaseSheet;
       };
       create_invoice: {

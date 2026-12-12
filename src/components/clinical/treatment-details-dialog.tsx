@@ -50,7 +50,7 @@ export function TreatmentDetailsDialog({ leadId, treatmentId, name, triggerLabel
       {details && <div className="min-w-0 space-y-4">
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline" className="font-mono">{details.treatment.treatment_code}</Badge>
+            {details.treatment.treatment_code && <Badge variant="outline" className="font-mono">{details.treatment.treatment_code}</Badge>}
             <Badge>{treatmentProgressLabel(details.treatment.clinical_status)}</Badge>
             {details.invoiced && <Badge variant="secondary">Invoiced</Badge>}
           </div>

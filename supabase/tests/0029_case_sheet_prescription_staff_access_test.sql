@@ -146,24 +146,23 @@ begin
       end if;
 
       execute 'reset role';
-      -- Age only this synthetic fixture to verify the deadline at the database.
+      -- Age only this synthetic fixture to verify that the old deadline is gone.
       alter table crm.case_sheets disable trigger protect_case_sheet_update_delete;
       update crm.case_sheets set created_at=now()-interval '25 hours',finalized_at=now()-interval '25 hours'
         where id=v_sheet.id;
       alter table crm.case_sheets enable trigger protect_case_sheet_update_delete;
       execute 'set local role service_role';
-      begin
-        perform crm.amend_clinical_visit(v_sheet.id,v_sheet.version,'Try late prescription edit','Review','Exam recorded',null,null,
-          'reviewed_none',true,'{}',null,'[]','[]',v_lines,v_front);
-        raise exception 'staff bypassed the 24-hour amendment window';
-      exception when object_not_in_prerequisite_state then
-        if sqlerrm<>'case-sheet amendment window has expired' then raise; end if;
-      end;
+      select * into v_sheet from crm.amend_clinical_visit(v_sheet.id,v_sheet.version,'Correct an older prescription','Review','Exam recorded',null,null,
+        'reviewed_none',true,'{}',null,'[]','[]',v_lines,v_front);
+      if not exists(select 1 from crm.prescription_items
+        where case_sheet_id=v_sheet.id and signed_by=v_front and medicine_name='Recorded medicine') then
+        raise exception 'authorized staff could not update a prescription on an older case sheet';
+      end if;
     end if;
     execute 'reset role';
   end loop;
 end
 $test$;
 
-select 'ok 1 - prescriptions follow case-sheet access, scope, audit and deadline';
+select 'ok 1 - prescriptions follow case-sheet access, scope and audit without an edit deadline';
 rollback;

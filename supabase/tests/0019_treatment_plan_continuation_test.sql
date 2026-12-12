@@ -135,17 +135,20 @@ begin
     if not v_rejected then raise exception 'existing signed completion lost its source'; end if;
     execute 'reset role';
 
-    -- Age only the isolated fixture, then prove new care works without reopening it.
+    -- Age only the isolated fixture, then prove an older plan can be clarified.
     alter table crm.case_sheets disable trigger protect_case_sheet_update_delete;
     update crm.case_sheets set created_at=now()-interval '2 days',finalized_at=now()-interval '2 days' where id=v_source.id;
     alter table crm.case_sheets enable trigger protect_case_sheet_update_delete;
     execute 'set local role service_role';
-    v_rejected:=false;
-    begin
-      perform crm.amend_clinical_visit(v_source.id,v_source.version,'Old plan correction','Review','Expired',null,null,
-        'reviewed_none',true,'{}',null,'[]','[]','[]',v_actor);
-    exception when object_not_in_prerequisite_state then v_rejected:=true; end;
-    if not v_rejected then raise exception '24-hour amendment limit was bypassed'; end if;
+    perform crm.amend_clinical_visit(v_source.id,v_source.version,'Old plan correction','Review','Clarified older plan',null,null,
+      'reviewed_none',true,'{}',null,'[]',jsonb_build_array(
+        (v_line-'planned_treatment_id') || jsonb_build_object('treatment_id',v_plan,
+          'status','planned','site_scope','multi_tooth','tooth_number','16','tooth_numbers',jsonb_build_array('16','26'),
+          'notes','Original plan note must survive')
+      ),'[]',v_actor);
+    if not exists(select 1 from crm.case_sheets where id=v_source.id and findings='Clarified older plan') then
+      raise exception 'older case sheet was not updated';
+    end if;
     v_line := (v_line-'treatment_id') || jsonb_build_object('tooth_number','26','tooth_numbers',jsonb_build_array('26'),'notes','Remaining tooth treated');
     perform crm.finalize_clinical_visit(v_lead,v_appointment,v_doctor,now(),'Review','Remaining care',null,null,
       'reviewed_none',true,'{}',null,'[]',jsonb_build_array(v_line),'[]',v_actor);
@@ -174,5 +177,5 @@ begin
   end if;
 end
 $test$;
-select 'ok 1 - signed planned care continues safely across visits with partial teeth, explicit completion, actor scope, unchanged24h rules and preserved audit';
+select 'ok 1 - signed planned care supports partial completion, older corrections, actor scope and audit history';
 rollback;

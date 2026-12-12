@@ -106,7 +106,7 @@ describe("independent invoice editor", () => {
       initialItems={[{ treatment_type_id: TREATMENT_TYPE_ID, description: "Consultation", site_label: "General service", quantity: 1, unit_price: 200 }]}
       treatmentCatalog={[{ id: "saved-filling", code: "23.2", name: "Filling", site_label: "Teeth 18", quantity: 1, unit_price: 700 }]} />);
     fireEvent.input(screen.getByRole("combobox", { name: "Treatment" }), { target: { value: "23.2" }, inputType: "insertText" });
-    fireEvent.click(await screen.findByRole("option", { name: "23.2 — Filling — Teeth 18" }));
+    fireEvent.click(await screen.findByRole("option", { name: "23.2 — Filling — Teeth 18 — Case sheet" }));
     expect(screen.getByLabelText("Quantity")).toHaveAttribute("readonly");
     fireEvent.click(screen.getByRole("button", { name: "Add treatment" }));
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -114,6 +114,24 @@ describe("independent invoice editor", () => {
       { treatment_type_id: TREATMENT_TYPE_ID, quantity: 1, unit_price: 200 },
       { treatment_id: "saved-filling", quantity: 1, unit_price: 700 },
     ] })));
+  });
+
+  it("creates a bill for a saved review without an ICD code and preserves the recorded teeth", async () => {
+    render(<InvoiceEditor mode="create" leadId="lead-1" treatmentOptions={[]} initialItems={[]}
+      treatmentCatalog={[{ id: "review-1", code: null, name: "Clinical review", site_label: "Teeth 16, 26",
+        visit_label: "8 Dec 2026", quantity: 2, unit_price: 0 }]} />);
+    fireEvent.change(screen.getByLabelText("Consulting doctor"), { target: { value: "Dr. Consultant" } });
+    fireEvent.input(screen.getByRole("combobox", { name: "Treatment" }), { target: { value: "review" }, inputType: "insertText" });
+    fireEvent.click(await screen.findByRole("option", { name: "Clinical review — Teeth 16, 26 — Case sheet · 8 Dec 2026" }));
+    expect(screen.getByLabelText("Quantity")).toHaveAttribute("readonly");
+    expect(screen.getByLabelText("Quantity")).toHaveValue(2);
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Unit price (₹)" }), { target: { value: "200" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add treatment" }));
+    expect(screen.getByRole("listitem", { name: "Treatment line 1: Clinical review" })).toHaveTextContent("Teeth 16, 26");
+    fireEvent.click(screen.getByRole("button", { name: "Create invoice" }));
+    await waitFor(() => expect(createInvoiceAction).toHaveBeenCalledWith(expect.objectContaining({
+      items: [{ treatment_id: "review-1", quantity: 2, unit_price: 200 }],
+    })));
   });
 
   it("creates a zero-priced invoice and leaves earlier patient dues unchanged", async () => {
@@ -206,7 +224,7 @@ describe("independent invoice editor", () => {
         initialItems={[]}
       />
     );
-    expect(screen.getByText(/no active treatments are configured/i)).toBeInTheDocument();
+    expect(screen.getByText(/no active catalog treatments or completed, unbilled case-sheet entries/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add treatment" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create invoice" })).toBeEnabled();
   });

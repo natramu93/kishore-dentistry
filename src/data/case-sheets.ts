@@ -98,7 +98,7 @@ export type FinalizeCaseSheetInput = {
   treatments: Array<{
     treatment_id?: string | null;
     planned_treatment_id?: string | null;
-    treatment_code: string;
+    treatment_code: string | null;
     status: "planned" | "completed";
     site_scope: "not_applicable" | "full_mouth" | "arch" | "quadrant" | "tooth" | "multi_tooth";
     site_detail: string | null;
@@ -444,11 +444,11 @@ export async function getCaseSheetForEdit(
       future_plan: item.future_plan ?? "",
       notes: item.notes ?? "",
     })),
-    treatments: row.treatments.flatMap((item) => item.treatment_code ? [{
+    treatments: row.treatments.map((item) => ({
       treatment_id: item.id,
       planned_treatment_id: item.planned_treatment_id,
       treatment_code: item.treatment_code,
-      treatment_name: item.treatment_name ?? item.treatment_code,
+      treatment_name: item.treatment_name ?? item.treatment_code ?? "Clinical review",
       status: item.clinical_status ?? "planned",
       site_scope: item.site_scope ?? "not_applicable",
       site_detail: item.site_detail,
@@ -465,21 +465,8 @@ export async function getCaseSheetForEdit(
       availablePlanTeeth: item.planned_treatment_id ? [...new Set([
         ...(sourceMap.get(item.planned_treatment_id)?.remaining_tooth_numbers ?? []), ...(item.tooth_numbers ?? []),
       ])] : undefined,
-    }] : []),
+    })),
   };
-}
-
-export async function isCaseSheetAmendmentWindowOpen(
-  ctx: AuthContext,
-  caseSheetIdValue: string,
-): Promise<boolean> {
-  assertClinicalAuthor(ctx);
-  const caseSheetId = assertUuid(caseSheetIdValue, "Case sheet");
-  const { data, error } = await db.rpc("case_sheet_amendment_window_open", {
-    p_case_sheet_id: caseSheetId,
-  });
-  if (error) throw error;
-  return data === true;
 }
 
 export async function amendCaseSheet(
@@ -512,9 +499,10 @@ export async function amendCaseSheet(
     duration_days: prescription.duration_days,
     instructions: prescription.instructions,
   }));
-  const { data, error } = await db.rpc("amend_clinical_visit", {
+  const { data, error } = await db.rpc("amend_clinical_visit_with_date", {
     p_case_sheet_id: caseSheetId,
     p_expected_version: input.expected_version,
+    p_visit_at: assertIsoDateTime(input.visit_at, "Visit date"),
     p_reason: reason,
     p_chief_complaint: input.chief_complaint?.trim() || null,
     p_findings: input.findings?.trim() || null,

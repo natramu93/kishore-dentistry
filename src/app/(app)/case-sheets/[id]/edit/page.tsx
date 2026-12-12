@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
 import { getAuthContext } from "@/lib/auth/context";
-import { getCaseSheetForEdit, isCaseSheetAmendmentWindowOpen, listTreatmentCodes } from "@/data/case-sheets";
+import { getCaseSheetForEdit, listTreatmentCodes } from "@/data/case-sheets";
 import { CaseSheetEditor } from "@/components/clinical/case-sheet-editor";
 import { VisitHistory } from "@/components/clinical/visit-history";
 import { listMedicationSuggestions } from "@/data/catalogs";
 import { getPatientTreatmentProgress } from "@/data/treatment-progress";
-import { fmt } from "@/lib/tz";
 
 export const metadata: Metadata = {
   title: "Amend Digital Case Sheet — Dr. Kishor's Dentistry CRM",
@@ -18,23 +17,6 @@ export default async function EditCaseSheetPage({
 }) {
   const [{ id }, ctx] = await Promise.all([params, getAuthContext()]);
   const record = await getCaseSheetForEdit(ctx, id);
-  const amendmentWindowOpen = await isCaseSheetAmendmentWindowOpen(ctx, id);
-  if (!amendmentWindowOpen) {
-    const finalizedAt = fmt(record.caseSheet.finalized_at);
-    return (
-      <div className="mx-auto max-w-3xl space-y-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Case sheet is read-only</h1>
-          <p className="text-sm text-muted-foreground">
-            {record.lead.name} · {record.lead.branch?.name} · {record.doctorName ?? "Treating doctor"}
-          </p>
-        </div>
-        <div role="status" className="rounded-lg border bg-muted/30 p-4 text-sm">
-          Case sheets can only be amended within 24 hours of finalization. This case sheet was finalized {finalizedAt}.
-        </div>
-      </div>
-    );
-  }
   const [treatmentCodes, medicationSuggestions, progress] = await Promise.all([
     listTreatmentCodes(ctx), listMedicationSuggestions(ctx, record.lead.branch_id),
     getPatientTreatmentProgress(ctx, record.lead.id, { planBranchId: record.caseSheet.branch_id }),
@@ -52,7 +34,7 @@ export default async function EditCaseSheetPage({
           {record.lead.name} · {record.lead.branch?.name} · {record.doctorName ?? "Treating doctor"}
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
-          Visit time remains unchanged. Every amendment requires a reason and is retained with its prior version.
+          Every amendment, including a visit date correction, requires a reason and retains the prior version.
         </p>
       </div>
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(17rem,22rem)]">

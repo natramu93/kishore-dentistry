@@ -40,8 +40,9 @@ import {
   type ToothAssessmentInput,
   type TreatmentSiteScope,
 } from "@/lib/clinical";
-import { toClinicInputValue, clinicTimeToUtc, fmt } from "@/lib/tz";
+import { toClinicInputValue, fmt } from "@/lib/tz";
 import { dentalCodeSearchTerms, matchesDentalCodeSearch } from "@/lib/dental-code-search";
+import { ClinicDateTimeInput } from "@/components/appointments/clinic-date-time-input";
 
 export type ClinicalDoctorOption = { id: string; label: string };
 
@@ -139,7 +140,7 @@ function blankTreatment(rowKey: string): EditableTreatment {
     rowKey,
     codeSearch: "",
     codePickerOpen: false,
-    treatment_code: "",
+    treatment_code: null,
     status: "planned",
     site_scope: "not_applicable",
     site_detail: null,
@@ -179,7 +180,7 @@ export function CaseSheetEditor({
   const [dirty, setDirty] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [doctorId, setDoctorId] = useState(() => initialValues?.doctorId ?? (doctors.length === 1 ? doctors[0]!.id : ""));
-  const [visitAt] = useState(() => initialValues ? toClinicInputValue(initialValues.visitAt) : localDateTimeNow());
+  const [visitAt, setVisitAt] = useState(() => initialValues ? fmt(initialValues.visitAt, "yyyy-MM-dd'T'HH:mm:ss") : localDateTimeNow());
   const [chiefComplaint, setChiefComplaint] = useState(initialValues?.chiefComplaint ?? "");
   const [remarks, setRemarks] = useState(initialValues?.findings ?? "");
   // These historical sections remain intact; new narrative is stored in findings.
@@ -196,7 +197,7 @@ export function CaseSheetEditor({
     initialValues?.treatments.map((treatment, index) => ({
       ...treatment,
       rowKey: `treatment-${index + 1}`,
-      codeSearch: `${treatment.treatment_code} — ${treatment.treatment_name}`,
+      codeSearch: treatment.treatment_code ? `${treatment.treatment_code} — ${treatment.treatment_name}` : "",
       codePickerOpen: false,
     })) ?? []
   ));
@@ -227,23 +228,23 @@ export function CaseSheetEditor({
     )));
   }
 
-  function addTreatment() {
+  function addTreatment(status: EditableTreatment["status"] = "planned") {
     const rowKey = `treatment-${nextRowKey.current}`;
     nextRowKey.current += 1;
     setDirty(true);
-    setTreatments((current) => [...current, blankTreatment(rowKey)]);
+    setTreatments((current) => [...current, { ...blankTreatment(rowKey), status }]);
   }
 
   function continuePlan(source: TreatmentProgressRecord) {
-    if (!source.treatment_code || treatments.some((t) => t.planned_treatment_id === source.id)) return;
+    if (treatments.some((t) => t.planned_treatment_id === source.id)) return;
     const teeth = (source.remaining_tooth_numbers ?? source.tooth_numbers).filter(isIndianToothNumber);
     const rowKey = `treatment-${nextRowKey.current++}`;
     setDirty(true);
     setTreatments((current) => [...current, {
       ...blankTreatment(rowKey),
       planned_treatment_id: source.id,
-      treatment_code: source.treatment_code!,
-      codeSearch: `${source.treatment_code} — ${source.treatment_name ?? "Earlier treatment plan"}`,
+      treatment_code: source.treatment_code,
+      codeSearch: source.treatment_code ? `${source.treatment_code} — ${source.treatment_name ?? "Earlier treatment plan"}` : "",
       // Selecting a plan is not clinical confirmation of completed care.
       status: "planned",
       site_scope: source.site_scope === "tooth" || source.site_scope === "multi_tooth"
@@ -332,6 +333,9 @@ export function CaseSheetEditor({
       }
     }
     treatments.forEach((treatment, index) => {
+      if (!treatment.treatment_code && treatment.codeSearch.trim()) {
+        nextErrors[`treatments.${index}.treatment_code`] = "Choose a matching code or clear the search to save without one";
+      }
       if (treatment.treatment_code && !treatment.locked && !treatment.treatment_id && !treatmentCodeSet.has(treatment.treatment_code)) {
         nextErrors[`treatments.${index}.treatment_code`] = "Select a treatment from the approved code list";
       }
@@ -384,7 +388,7 @@ export function CaseSheetEditor({
         <CardTitle>{caseSheetId ? "Amend digital dental case sheet" : "Digital dental case sheet"}</CardTitle>
         <CardDescription>
           {caseSheetId
-            ? "Update the remarks and treatment progress. The original visit time and audit history are preserved."
+            ? "Correct the visit date, remarks or treatment progress. Prior versions are preserved in the audit history."
             : "Add the patient’s concern and one clinical remark, review medical history, then save. Tooth findings, treatments and prescriptions can be added when needed."}
         </CardDescription>
       </CardHeader>
@@ -435,22 +439,13 @@ export function CaseSheetEditor({
                   </p>
                 )}
               </Field>
-              <Field label={caseSheetId ? "Original visit date and time" : "Visit date and time (captured on save)"} htmlFor={`${idPrefix}-visit-at`} error={errors.visit_at}>
-                <Input
-                  id={`${idPrefix}-visit-at`}
-                  type="text"
-                  required
-                  value={`${fmt(clinicTimeToUtc(visitAt))} IST`}
-                  readOnly
-                  aria-readonly="true"
-                  aria-invalid={Boolean(errors.visit_at)}
-                />
-                <p className="text-xs text-muted-foreground">
-                  {caseSheetId
-                    ? "The original patient visit time is preserved; this amendment records its own separate audit time."
-                    : "The server records the entry time when this case sheet is finalized; it does not change or need to match the appointment schedule."}
-                </p>
-              </Field>
+              <div className="space-y-1.5">
+                <ClinicDateTimeInput id={`${idPrefix}-visit-at`} name="visit_at" label="Visit date and time (IST)"
+                  defaultValue={visitAt} required invalid={Boolean(errors.visit_at)}
+                  help="Enter when the visit actually happened. This does not change the appointment or the save time."
+                  onValueChange={(value) => { setVisitAt(value); setDirty(true); }} />
+                {errors.visit_at && <p className="text-xs text-destructive">{errors.visit_at}</p>}
+              </div>
             </div>
             <Field label="Chief complaint" htmlFor={`${idPrefix}-complaint`} error={errors.chief_complaint}>
               <Textarea
@@ -532,24 +527,25 @@ export function CaseSheetEditor({
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 id={`${idPrefix}-treatments-heading`} className="text-base font-semibold">Treatment plan &amp; completed work <span className="font-normal text-muted-foreground">(optional)</span></h2>
-                <p className="text-sm text-muted-foreground">Choose a code, select the teeth, then mark whether treatment is planned or completed. Billing is handled separately.</p>
+                <p className="text-sm text-muted-foreground">Record a review or add planned or completed care. Dental codes are optional; add a note when no code applies. Billing is handled separately.</p>
                 {treatments.length > 0 && <p className="mt-1 text-sm font-medium" aria-live="polite">{treatments.filter((treatment) => treatment.status === "planned").length} planned · {treatments.filter((treatment) => treatment.status === "completed").length} completed</p>}
               </div>
-              <Button type="button" variant="outline" size="sm" onClick={addTreatment}>
-                <Plus aria-hidden="true" /> Add treatment
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => addTreatment("completed")}><Plus aria-hidden="true" /> Add review note</Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => addTreatment()}><Plus aria-hidden="true" /> Add treatment</Button>
+              </div>
             </div>
 
             {pendingPlans && pendingPlans.records.length > 0 && (
               <div className="space-y-3 rounded-lg border border-amber-300 bg-amber-50/40 p-3 dark:bg-amber-950/15">
                 <Label htmlFor={`${idPrefix}-earlier-plan`}>Continue an earlier treatment plan</Label>
-                <p className="text-xs text-muted-foreground">Select pending work, choose only teeth treated today, then explicitly mark it completed. The original signed plan and notes are retained.</p>
+                <p className="text-xs text-muted-foreground">Select pending work, choose only teeth treated at this visit, then mark it completed. The original signed plan and notes are retained.</p>
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <select id={`${idPrefix}-earlier-plan`} value={selectedPlanId} onChange={(event) => setSelectedPlanId(event.target.value)} className="h-11 min-w-0 flex-1 rounded-lg border bg-background px-3 text-sm">
                     <option value="">Choose pending work…</option>
-                    {pendingPlans.records.filter((plan) => plan.case_sheet_id && plan.treatment_code && plan.case_sheet_id !== caseSheetId && !treatments.some((t) => t.planned_treatment_id === plan.id)).map((plan) => (
+                    {pendingPlans.records.filter((plan) => plan.case_sheet_id && plan.case_sheet_id !== caseSheetId && !treatments.some((t) => t.planned_treatment_id === plan.id)).map((plan) => (
                       <option key={plan.id} value={plan.id}>
-                        {plan.treatment_name ?? plan.treatment_code} · {plan.remaining_tooth_numbers?.length ? `Teeth ${plan.remaining_tooth_numbers.join(", ")}` : formatClinicalSite(plan)}
+                        {plan.treatment_name ?? plan.treatment_code ?? "Clinical review"} · {plan.remaining_tooth_numbers?.length ? `Teeth ${plan.remaining_tooth_numbers.join(", ")}` : formatClinicalSite(plan)}
                       </option>
                     ))}
                   </select>
@@ -661,7 +657,7 @@ function TreatmentRow({
   return (
     <fieldset disabled={treatment.locked} className="rounded-xl border bg-muted/15 p-3 sm:p-4 disabled:opacity-75">
       <legend className="px-1 text-sm font-semibold">Treatment {index + 1}</legend>
-      {treatment.treatment_id && <p className="mb-3 text-xs text-muted-foreground">Saved treatments remain in history; edit details within the 24-hour window.</p>}
+      {treatment.treatment_id && <p className="mb-3 text-xs text-muted-foreground">Previous versions of saved treatments remain in history.</p>}
       {treatment.locked && (
         <p className="mb-3 text-xs text-muted-foreground">
           This treatment is locked because it is linked to an invoice.
@@ -670,11 +666,11 @@ function TreatmentRow({
       {treatment.planned_treatment_id && (
         <div className="mb-3 space-y-2 rounded-md border border-amber-300 p-3 text-sm">
           <p className="font-medium">Continuation of an earlier signed plan</p>
-          <p className="text-xs text-muted-foreground">Only the selected teeth are recorded as completed. Unselected teeth stay pending. {treatment.treatment_id ? "This signed completion remains in history; its notes and selected teeth may be corrected within the amendment window." : "Remove this line if treatment has not been completed today."}</p>
+          <p className="text-xs text-muted-foreground">Only the selected teeth are recorded as completed. Unselected teeth stay pending. {treatment.treatment_id ? "You can correct the notes and selected teeth; the original version stays in history." : "Remove this line if treatment was not completed at this visit."}</p>
           {treatment.sourcePlanNotes && <p className="whitespace-pre-wrap break-words"><span className="font-medium">Original plan note: </span>{treatment.sourcePlanNotes}</p>}
         </div>
       )}
-      {treatment.hasLaterCare && <p className="mb-3 text-sm text-muted-foreground">Later visits have completed work from this plan. Its code, teeth and status are retained; you can clarify its notes within the amendment window.</p>}
+      {treatment.hasLaterCare && <p className="mb-3 text-sm text-muted-foreground">Later visits have completed work from this plan. Its code, teeth and status are retained; you can clarify its notes.</p>}
       {!treatment.locked && treatment.hasAttachments && (
         <p className="mb-3 text-xs text-muted-foreground">
           This treatment has linked files. Its code and tooth/site are protected, but its status can still be updated.
@@ -682,7 +678,7 @@ function TreatmentRow({
       )}
       <div className="space-y-5">
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_160px_48px]">
-          <Field label="Approved dental code" htmlFor={`${idPrefix}-code`} error={error("treatment_code")}>
+          <Field label="Approved dental code (optional)" htmlFor={`${idPrefix}-code`} error={error("treatment_code")}>
             <div className="relative">
               <Search aria-hidden="true" className="pointer-events-none absolute top-3.5 left-3 size-4 text-muted-foreground" />
               <Input
@@ -736,7 +732,7 @@ function TreatmentRow({
                   setActiveCodeIndex(0);
                   onChange({
                     codeSearch: event.target.value,
-                    treatment_code: "",
+                    treatment_code: null,
                     codePickerOpen: true,
                   });
                 }}
@@ -784,7 +780,7 @@ function TreatmentRow({
               )}
             </div>
             <p id={`${idPrefix}-code-help`} className="text-xs text-muted-foreground">
-              ICD-10 identifies diagnoses; ICD-9-CM identifies procedures such as scaling or filling. Choose the appropriate code and add any procedure details in Treatment notes.
+              ICD-10 identifies diagnoses; ICD-9-CM identifies procedures. Leave this blank and enter a note if a code does not apply.
             </p>
             {selectedCode && (
               <p className="flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400">

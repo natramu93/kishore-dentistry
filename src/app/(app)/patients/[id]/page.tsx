@@ -128,9 +128,6 @@ export default async function PatientDetailPage({
   // With multiple visits, let staff choose the appointment instead of opening
   // an unrelated future visit merely because it was first in the history list.
   const activeAppointment = scheduledAppointments[0] ?? null;
-  // This authenticated Server Component renders per request; the DB rechecks on save.
-  // eslint-disable-next-line react-hooks/purity
-  const pageRenderedAt = Date.now();
   const newCaseSheetHref = scheduledAppointments.length === 1 && activeAppointment
     ? `/case-sheets/new?lead=${lead.id}&appointment=${activeAppointment.id}`
     : "#patient-appointments";
@@ -488,7 +485,7 @@ export default async function PatientDetailPage({
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <CaseSheetEditLink caseSheetId={sheet.id} finalizedAt={sheet.finalized_at} canEdit={canAuthorCaseSheet && sheet.branch_id === lead.branch_id} now={pageRenderedAt} />
+                        <CaseSheetEditLink caseSheetId={sheet.id} canEdit={canAuthorCaseSheet && sheet.branch_id === lead.branch_id} />
                         <Badge variant="secondary">Finalized · v{sheet.version ?? 1}</Badge>
                       </div>
                     </div>

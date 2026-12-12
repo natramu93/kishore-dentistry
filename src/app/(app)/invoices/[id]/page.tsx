@@ -71,7 +71,7 @@ export default async function InvoiceDetailPage({
               </Badge>
               <Badge variant={canCollect ? "outline" : "destructive"}>
                 {isOpeningBalance ? "Opening balance" : invoice.code_enforced
-                  ? invoice.treatment_id ? "Case-sheet coded" : "Treatment catalog"
+                  ? invoice.items.some((item) => item.treatment_id) ? "Case-sheet billing" : "Treatment catalog"
                   : invoice.invoice_kind === "consultation"
                     ? "Consultation"
                     : "Legacy uncoded"}
