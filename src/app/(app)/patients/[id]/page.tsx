@@ -389,6 +389,8 @@ export default async function PatientDetailPage({
                     {(a.doctor as { full_name: string } | null)?.full_name ?? "Doctor TBD"}
                     {a.notes ? ` · ${a.notes}` : ""}
                   </p>
+                  {a.referring_doctor_name && <p className="text-sm [overflow-wrap:anywhere]">Referred by: {a.referring_doctor_name}</p>}
+                  {a.purpose && <p className="text-sm [overflow-wrap:anywhere]">Visit purpose: {a.purpose}</p>}
                   {localPatient && a.status === "scheduled" && (
                     <div className="mt-2 flex flex-wrap gap-2">
                       {canAuthorCaseSheet && (
@@ -405,6 +407,8 @@ export default async function PatientDetailPage({
                         defaultScheduledAt={toClinicInputValue(a.scheduled_at)}
                         defaultDoctorId={a.doctor_id}
                         defaultNotes={a.notes}
+                        defaultReferringDoctor={a.referring_doctor_name}
+                        defaultPurpose={a.purpose}
                       />
                     </div>
                   )}

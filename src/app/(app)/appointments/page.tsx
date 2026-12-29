@@ -220,15 +220,17 @@ export default async function AppointmentsPage({
             <TableHead>Patient</TableHead>
             {!isDoctor && <TableHead className="hidden md:table-cell">Center</TableHead>}
             {!isDoctor && <TableHead className="hidden md:table-cell">Doctor</TableHead>}
-            <TableHead className="hidden lg:table-cell">Appointment</TableHead>
-            <TableHead className="hidden lg:table-cell">Patient status</TableHead>
+            <TableHead className="hidden lg:table-cell">Referring doctor</TableHead>
+            <TableHead className="hidden lg:table-cell">Purpose / treatment</TableHead>
+            <TableHead className="hidden lg:table-cell">Appointment status</TableHead>
+            <TableHead>Patient status</TableHead>
             {isDoctor && <TableHead><span className="sr-only">Actions</span></TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
           {appointments.length === 0 && (
             <TableRow>
-              <TableCell colSpan={isDoctor ? 5 : 6} className="text-center text-muted-foreground py-8">
+              <TableCell colSpan={isDoctor ? 7 : 8} className="text-center text-muted-foreground py-8">
                 No appointments in this view
               </TableCell>
             </TableRow>
@@ -268,6 +270,12 @@ export default async function AppointmentsPage({
                     {a.branch?.name ?? "No center"} · {a.doctor?.full_name ?? "Doctor TBD"}
                   </div>
                 )}
+                {(a.referring_doctor_name || a.displayPurpose) && (
+                  <div className="mt-1 space-y-0.5 text-xs [overflow-wrap:anywhere] text-muted-foreground lg:hidden">
+                    {a.referring_doctor_name && <p>Referred by: {a.referring_doctor_name}</p>}
+                    {a.displayPurpose && <p>Purpose / treatment: {a.displayPurpose}</p>}
+                  </div>
+                )}
                 <Badge
                   variant={a.status === "scheduled" ? "default" : "secondary"}
                   className="mt-1 capitalize lg:hidden"
@@ -281,6 +289,12 @@ export default async function AppointmentsPage({
                   {a.doctor?.full_name ?? "TBD"}
                 </TableCell>
               )}
+              <TableCell className="hidden max-w-44 whitespace-normal [overflow-wrap:anywhere] lg:table-cell">
+                {a.referring_doctor_name || "—"}
+              </TableCell>
+              <TableCell className="hidden max-w-72 whitespace-normal [overflow-wrap:anywhere] lg:table-cell">
+                {a.displayPurpose || "—"}
+              </TableCell>
               <TableCell className="hidden lg:table-cell">
                 <Badge
                   variant={a.status === "scheduled" ? "default" : "secondary"}

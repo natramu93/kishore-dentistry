@@ -10,16 +10,20 @@ beforeEach(() => { vi.clearAllMocks(); vi.spyOn(window,"open").mockReturnValue(n
 const props={ appointmentId:"visit-1",leadId:"patient-1",doctors:[],defaultScheduledAt:"2017-01-01T19:30",defaultDoctorId:null,defaultNotes:null };
 describe("12-hour appointment rescheduling", () => {
   it("loads a stored evening appointment and keeps the original time if it is not changed", async () => {
-    render(<AppointmentReschedule {...props} />);
+    render(<AppointmentReschedule {...props} defaultReferringDoctor="Dr. Referral" defaultPurpose="Crown fitting" />);
     fireEvent.click(screen.getByRole("button",{ name:"Reschedule / reassign" }));
     expect(screen.queryByLabelText(/duration/i)).toBeNull();
     expect(screen.getByLabelText("Hour")).toHaveValue("7");
     expect(screen.getByLabelText("Minute")).toHaveValue("30");
     expect(screen.getByLabelText("AM / PM")).toHaveValue("PM");
+    expect(screen.getByLabelText("Referring doctor (optional)")).toHaveValue("Dr. Referral");
+    fireEvent.change(screen.getByLabelText("Appointment purpose (optional)"), { target: { value: "Crown review" } });
     fireEvent.click(screen.getByRole("button",{ name:"Save changes & open WhatsApp" }));
     await waitFor(() => expect(rescheduleAppointmentAction).toHaveBeenCalledTimes(1));
     expect(vi.mocked(rescheduleAppointmentAction).mock.calls[0]![2].get("scheduled_at")).toBe(props.defaultScheduledAt);
     expect(vi.mocked(rescheduleAppointmentAction).mock.calls[0]![2].has("duration_minutes")).toBe(false);
+    expect(vi.mocked(rescheduleAppointmentAction).mock.calls[0]![2].get("referring_doctor_name")).toBe("Dr. Referral");
+    expect(vi.mocked(rescheduleAppointmentAction).mock.calls[0]![2].get("purpose")).toBe("Crown review");
   });
   it("converts an explicit AM selection without changing the chosen appointment date", async () => {
     render(<AppointmentReschedule {...props} />);

@@ -26,8 +26,10 @@ import {
 } from "@/lib/validation";
 import type { Appointment, Json } from "@/lib/database.types";
 import { buildAppointmentWhatsAppUrl } from "@/lib/appointments/whatsapp";
+import { appointmentDisplayPurpose, type AppointmentDetails } from "@/lib/appointments/details";
 
-export type AppointmentWithRefs = Appointment & {
+export type AppointmentWithRefs = Pick<Appointment, "id" | "lead_id" | "scheduled_at" | "status" | "referring_doctor_name"> & {
+  displayPurpose: string;
   lead: {
     id: string;
     name: string;
@@ -63,7 +65,9 @@ export async function listAppointments(
   let query = db
     .from("appointments")
     .select(
-      `*, lead:leads!inner(${leadProjection}), doctor:doctors(full_name), branch:branches(name, code)`,
+      `id, lead_id, scheduled_at, status, referring_doctor_name, purpose,
+       treatments!treatments_appointment_id_fkey(treatment_name, catalog:treatment_types!treatments_treatment_type_id_fkey(name)),
+       lead:leads!inner(${leadProjection}), doctor:doctors(full_name), branch:branches(name, code)`,
       { count: "exact" }
     )
     .order("scheduled_at");
@@ -99,7 +103,10 @@ export async function listAppointments(
   );
   if (error) throw error;
   return {
-    appointments: data as AppointmentWithRefs[],
+    appointments: data.map(({ purpose, treatments, ...row }) => ({
+      ...row,
+      displayPurpose: appointmentDisplayPurpose(purpose, treatments.map((item) => item.treatment_name || item.catalog?.name || null)),
+    })) as AppointmentWithRefs[],
     total: count ?? 0,
     page,
     pageSize,
@@ -109,7 +116,7 @@ export async function listAppointments(
 export async function updateAppointment(
   ctx: AuthContext,
   id: string,
-  input: {
+  input: AppointmentDetails & {
     scheduled_at?: string;
     doctor_id?: string | null;
     notes?: string | null;
@@ -144,7 +151,7 @@ export async function updateAppointment(
   }
 
   const patch: Partial<
-    Pick<Appointment, "scheduled_at" | "doctor_id" | "notes">
+    Pick<Appointment, "scheduled_at" | "doctor_id" | "notes" | "referring_doctor_name" | "purpose">
   > = {};
   if (input.scheduled_at !== undefined) {
     patch.scheduled_at = assertIsoDateTime(input.scheduled_at, "Appointment date");
@@ -163,6 +170,8 @@ export async function updateAppointment(
     }
     patch.notes = input.notes;
   }
+  if (input.referring_doctor_name !== undefined) patch.referring_doctor_name = input.referring_doctor_name;
+  if (input.purpose !== undefined) patch.purpose = input.purpose;
   if (!Object.keys(patch).length) return { lead_id: appointment.lead_id };
 
   const updateResult = await db
@@ -195,7 +204,7 @@ export async function updateAppointment(
 export async function createAdditionalAppointment(
   ctx: AuthContext,
   leadIdValue: string,
-  input: {
+  input: AppointmentDetails & {
     scheduled_at: string;
     doctor_id?: string | null;
     notes?: string | null;
@@ -226,6 +235,8 @@ export async function createAdditionalAppointment(
       doctor_id: doctorId,
       scheduled_at: scheduledAt,
       notes: input.notes ?? null,
+      referring_doctor_name: input.referring_doctor_name ?? null,
+      purpose: input.purpose ?? null,
       created_by: ctx.userId,
     })
     .select("id, scheduled_at")

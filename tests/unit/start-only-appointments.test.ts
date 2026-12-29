@@ -4,7 +4,7 @@ vi.mock("server-only", () => ({}));
 const mocks=vi.hoisted(() => ({ from:vi.fn(),recordLeadActivity:vi.fn(),requireActiveDoctorForBranch:vi.fn() }));
 vi.mock("@/data/db", () => ({ db:{ from:mocks.from } }));
 vi.mock("@/data/helpers", () => ({ recordLeadActivity:mocks.recordLeadActivity,requireActiveDoctorForBranch:mocks.requireActiveDoctorForBranch,throwMappedDatabaseError:vi.fn() }));
-import { updateAppointment, createAdditionalAppointment } from "@/data/appointments";
+import { updateAppointment, createAdditionalAppointment, listAppointments } from "@/data/appointments";
 const userId="c2600000-0000-4000-8000-000000000001";
 const branchId="c2600000-0000-4000-8000-000000000002";
 const leadId="c2600000-0000-4000-8000-000000000003";
@@ -30,8 +30,27 @@ describe("start-only appointment persistence", () => {
     const lead=query({ id:leadId,branch_id:branchId,assignee_id:userId,status:"appointment_booked" });
     const created=query({ id:appointmentId,scheduled_at:"2026-10-15T04:00:00Z" });
     mocks.from.mockReturnValueOnce(lead).mockReturnValueOnce(created);
-    await createAdditionalAppointment(ctx,leadId,{ scheduled_at:"2026-10-15T04:00:00Z",notes:"Next visit" });
-    expect(created.insert).toHaveBeenCalledWith({ lead_id:leadId,doctor_id:null,scheduled_at:"2026-10-15T04:00:00.000Z",notes:"Next visit",created_by:userId });
+    await createAdditionalAppointment(ctx,leadId,{ scheduled_at:"2026-10-15T04:00:00Z",notes:"Next visit",
+      referring_doctor_name: "Dr. Referral", purpose: "Treatment review" });
+    expect(created.insert).toHaveBeenCalledWith({ lead_id:leadId,doctor_id:null,scheduled_at:"2026-10-15T04:00:00.000Z",notes:"Next visit",created_by:userId,
+      referring_doctor_name: "Dr. Referral", purpose: "Treatment review" });
     expect(created.insert.mock.calls[0]![0]).not.toHaveProperty("duration_minutes");
+  });
+  it("prefers the purpose, falls back to unique treatment titles, and leaves internal notes out of the schedule query", async () => {
+    const treatments = [
+      { treatment_name: "Crown fitting", catalog: null },
+      { treatment_name: null, catalog: { name: "Crown fitting" } },
+      { treatment_name: null, catalog: { name: "X-ray" } },
+    ];
+    const projection = query(null);
+    const chain = { ...projection, order: vi.fn(), in: vi.fn(), eq: vi.fn(), range: vi.fn().mockResolvedValue({
+      data: [{ purpose: "Follow-up review", treatments }, { purpose: null, treatments }], error: null, count: 2,
+    }) };
+    for (const method of ["select", "order", "in", "eq"] as const) chain[method].mockReturnValue(chain);
+    mocks.from.mockReturnValueOnce(chain);
+    const result = await listAppointments({ ...ctx, role: "doctor", doctorId: userId });
+    expect(result.appointments.map((row) => row.displayPurpose)).toEqual(["Follow-up review", "Crown fitting; X-ray"]);
+    expect(chain.select.mock.calls[0]?.[0]).not.toMatch(/\b(?:notes|mobile)\b/);
+    expect(chain.eq).toHaveBeenCalledWith("doctor_id", userId);
   });
 });

@@ -214,6 +214,8 @@ export type Appointment = Timestamps & {
   duration_minutes: number;
   status: AppointmentStatus;
   notes: string | null;
+  referring_doctor_name: string | null;
+  purpose: string | null;
   created_by: string | null;
   updated_at: string;
   external_source: string | null;

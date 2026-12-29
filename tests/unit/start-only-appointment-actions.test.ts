@@ -39,6 +39,28 @@ describe("start-only booking and rescheduling actions", () => {
     expect(await rescheduleAppointmentAction(appointmentId,leadId,form)).toEqual({ ok:true,whatsappUrl:"https://wa.me/?text=test" });
     expect(appointments.updateAppointment).toHaveBeenCalledWith(expect.anything(),appointmentId,{ scheduled_at:"2026-10-15T04:00:00.000Z",doctor_id:null,notes:null },leadId);
   });
+  it.each(["assigned", "appointment_booked"] as const)("passes trimmed booking details through the %s flow", async (status) => {
+    vi.mocked(leads.getLead).mockResolvedValue({ id: leadId, status } as Awaited<ReturnType<typeof leads.getLead>>);
+    const form = input();
+    form.set("referring_doctor_name", "  Dr. Example  ");
+    form.set("purpose", "  Crown review  ");
+    expect(await transitionLeadAction(leadId, "appointment_booked", form)).toMatchObject({ ok: true });
+    const details = expect.objectContaining({ referring_doctor_name: "Dr. Example", purpose: "Crown review" });
+    if (status === "assigned") expect(leads.transitionLead).toHaveBeenCalledWith(expect.anything(), leadId, "appointment_booked", details);
+    else expect(appointments.createAdditionalAppointment).toHaveBeenCalledWith(expect.anything(), leadId, details);
+    expect(appointments.appointmentWhatsAppUrl).toHaveBeenCalledWith(expect.anything(), leadId, "2026-10-15T04:00:00.000Z");
+  });
+  it("can clear the referral on reschedule and rejects an overlong purpose", async () => {
+    const form = input();
+    form.set("referring_doctor_name", "   ");
+    form.set("purpose", "Review");
+    expect(await rescheduleAppointmentAction(appointmentId, leadId, form)).toMatchObject({ ok: true });
+    expect(appointments.updateAppointment).toHaveBeenCalledWith(expect.anything(), appointmentId,
+      expect.objectContaining({ referring_doctor_name: null, purpose: "Review" }), leadId);
+    form.set("purpose", "a".repeat(501));
+    expect(await rescheduleAppointmentAction(appointmentId, leadId, form)).toEqual({ ok: false, error: "Appointment purpose is too long" });
+    expect(appointments.updateAppointment).toHaveBeenCalledTimes(1);
+  });
   it.each(["assigned","appointment_booked","visited_treated","follow_up"] as const)("books from %s with a start time only", async (status) => {
     vi.mocked(leads.getLead).mockResolvedValue({ id:leadId,status } as Awaited<ReturnType<typeof leads.getLead>>);
     const form=input();form.set("duration_minutes","0");

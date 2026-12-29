@@ -55,12 +55,15 @@ describe("lead transition actions", () => {
     fireEvent.change(screen.getByLabelText("Hour"),{ target:{ value:"9" } });
     fireEvent.change(screen.getByLabelText("AM / PM"),{ target:{ value:"AM" } });
     fireEvent.change(screen.getByLabelText("Doctor"),{ target:{ value:doctorId } });
+    fireEvent.change(screen.getByLabelText("Referring doctor (optional)"), { target: { value: "Dr. Referral" } });
+    fireEvent.change(screen.getByLabelText("Appointment purpose (optional)"), { target: { value: "Check crown fit" } });
     fireEvent.change(screen.getByLabelText("Notes"),{ target:{ value:"Long-term review" } });
     fireEvent.click(within(dialog).getByRole("button",{ name:"Create appointment & open WhatsApp" }));
     await waitFor(() => expect(transitionLeadAction).toHaveBeenCalledTimes(1));
     const args = vi.mocked(transitionLeadAction).mock.calls[0]!;
     expect(args[1]).toBe("appointment_booked");
-    expect(Object.fromEntries(args[2])).toEqual({ scheduled_at:"2030-10-13T09:00", doctor_id:doctorId, notes:"Long-term review" });
+    expect(Object.fromEntries(args[2])).toEqual({ scheduled_at:"2030-10-13T09:00", doctor_id:doctorId, notes:"Long-term review",
+      referring_doctor_name: "Dr. Referral", purpose: "Check crown fit" });
   });
   const bookedLead = { id: "22222222-2222-4222-8222-222222222222", status: "appointment_booked" as const };
   const appointmentOptions = [

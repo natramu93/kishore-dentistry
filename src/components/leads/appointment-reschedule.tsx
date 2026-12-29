@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { CalendarClock } from "lucide-react";
 import { ClinicDateTimeInput } from "@/components/appointments/clinic-date-time-input";
+import { AppointmentDetailsFields } from "@/components/appointments/details-fields";
 
 type DoctorOption = { id: string; label: string };
 
@@ -21,6 +22,8 @@ export function AppointmentReschedule({
   defaultScheduledAt,
   defaultDoctorId,
   defaultNotes,
+  defaultReferringDoctor,
+  defaultPurpose,
 }: {
   appointmentId: string;
   leadId: string;
@@ -28,6 +31,8 @@ export function AppointmentReschedule({
   defaultScheduledAt: string; // datetime-local value (clinic tz)
   defaultDoctorId: string | null;
   defaultNotes: string | null;
+  defaultReferringDoctor?: string | null;
+  defaultPurpose?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -104,6 +109,8 @@ export function AppointmentReschedule({
                 ))}
               </select>
             </div>
+            <AppointmentDetailsFields idPrefix={`resched-details-${appointmentId}`}
+              referringDoctor={defaultReferringDoctor} purpose={defaultPurpose} />
             <div className="space-y-2">
               <Label htmlFor={`resched-notes-${appointmentId}`}>Notes</Label>
               <Textarea

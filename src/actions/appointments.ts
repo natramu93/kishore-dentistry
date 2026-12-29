@@ -6,10 +6,11 @@ import { getAuthContext } from "@/lib/auth/context";
 import * as appointments from "@/data/appointments";
 import { clinicTimeToUtc } from "@/lib/tz";
 import { assertActionRateLimit } from "@/lib/rate-limit";
+import { appointmentDetailsSchema } from "@/lib/appointments/details";
 import { optionalUuidSchema, uuidSchema } from "@/lib/validation";
 import { runAction, runActionWithValue, type ActionResult, type ActionValueResult } from "./util";
 
-const rescheduleSchema = z.object({
+const rescheduleSchema = appointmentDetailsSchema.extend({
   scheduled_at: z.string().min(1, "Pick a date and time").max(64),
   doctor_id: optionalUuidSchema,
   notes: z.string().trim().max(4_000).optional(),
@@ -49,6 +50,8 @@ export async function rescheduleAppointmentAction(
         scheduled_at: scheduledAt,
         doctor_id: value.doctor_id || null,
         notes: value.notes || null,
+        ...(value.referring_doctor_name !== undefined && { referring_doctor_name: value.referring_doctor_name }),
+        ...(value.purpose !== undefined && { purpose: value.purpose }),
       },
       ids.data.leadId
     );

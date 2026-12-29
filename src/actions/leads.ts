@@ -194,6 +194,8 @@ export async function transitionLeadAction(
           scheduled_at: scheduledAt,
           doctor_id: typeof payload.doctor_id === "string" ? payload.doctor_id : null,
           notes: typeof payload.notes === "string" ? payload.notes : null,
+          ...(typeof payload.referring_doctor_name === "string" && { referring_doctor_name: payload.referring_doctor_name }),
+          ...(typeof payload.purpose === "string" && { purpose: payload.purpose }),
         });
       } else {
         await leads.transitionLead(ctx, id.data, target.data, payload);

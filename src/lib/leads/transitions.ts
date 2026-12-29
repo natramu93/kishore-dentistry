@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { LeadStatus } from "@/lib/database.types";
+import { appointmentDetailsSchema } from "@/lib/appointments/details";
 
 // Single source of truth for the pipeline (mirrored by the DB trigger
 // crm.validate_lead_transition — keep both in sync).
@@ -48,7 +49,7 @@ export const transitionPayloadSchemas = {
     .refine((value) => value.assignee_id || value.cancelled_appointment_id, {
       message: "An assignee or appointment to cancel is required",
     }),
-  appointment_booked: z.object({
+  appointment_booked: appointmentDetailsSchema.extend({
     scheduled_at: z.string().min(1).max(64),
     doctor_id: z.string().uuid().optional().or(z.literal("")),
     notes: z.string().trim().max(4_000).optional(),

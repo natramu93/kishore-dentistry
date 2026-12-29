@@ -18,6 +18,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ClinicDateTimeInput } from "@/components/appointments/clinic-date-time-input";
+import { AppointmentDetailsFields } from "@/components/appointments/details-fields";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { LeadStatus, UserRole } from "@/lib/database.types";
@@ -262,6 +263,7 @@ export function TransitionActions({
                 ))}
               </select>
             </div>
+            <AppointmentDetailsFields idPrefix="book-appointment" />
             <div className="space-y-2">
               <Label htmlFor="notes">Notes</Label>
               <Textarea id="notes" name="notes" rows={2} />

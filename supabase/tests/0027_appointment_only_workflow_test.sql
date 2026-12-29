@@ -84,14 +84,26 @@ begin
       exception when check_violation then v_rejected := true; end;
       if not v_rejected then raise exception 'cross-center doctor booked appointment'; end if;
 
+      begin
+        perform crm.transition_lead(v_lead,'appointment_booked',v_actor,
+          jsonb_build_object('scheduled_at',v_time,'doctor_id',v_doctor,'purpose',repeat('x',501)));
+        raise exception 'overlong appointment purpose was accepted';
+      exception when check_violation then null;
+      end;
+      if (select count(*) from crm.appointments where lead_id=v_lead)<>1 then
+        raise exception 'a failed booking changed appointment history';
+      end if;
+
       perform crm.transition_lead(v_lead,'appointment_booked',v_actor,
-        jsonb_build_object('scheduled_at',v_time,'doctor_id',v_doctor,'notes','Long-term clinical review'));
+        jsonb_build_object('scheduled_at',v_time,'doctor_id',v_doctor,'notes','Internal scheduling note',
+          'referring_doctor_name','  Dr. Referral  ','purpose','  Long-term clinical review  '));
       select id into v_appointment from crm.appointments where lead_id=v_lead and status='scheduled';
       if v_appointment is null
         or (select count(*) from crm.appointments where lead_id=v_lead)<>2
         or (select status from crm.leads where id=v_lead)<>'appointment_booked'
         or not exists(select 1 from crm.appointments where id=v_appointment and doctor_id=v_doctor and scheduled_at=v_time
-          and duration_minutes=15 and notes='Long-term clinical review' and created_by=v_actor and branch_id=v_branch)
+          and duration_minutes=15 and notes='Internal scheduling note' and referring_doctor_name='Dr. Referral'
+          and purpose='Long-term clinical review' and created_by=v_actor and branch_id=v_branch)
         or not exists(select 1 from crm.appointments where id=v_past and status='completed' and scheduled_at='2020-01-16T09:00:00Z'
           and notes='Past visit unchanged')
         or not exists(select 1 from crm.lead_activity where lead_id=v_lead and type='appointment'
