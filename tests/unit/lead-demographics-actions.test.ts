@@ -4,11 +4,12 @@ vi.mock("@/lib/auth/context", () => ({ getAuthContext: vi.fn().mockResolvedValue
 vi.mock("@/lib/rate-limit", () => ({ assertActionRateLimit: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
-vi.mock("@/data/leads", () => ({ createLead: vi.fn(), updateLeadDetails: vi.fn() }));
+vi.mock("@/data/leads", () => ({ createLead: vi.fn(), updateLeadDetails: vi.fn(), findLeadsByMobile: vi.fn().mockResolvedValue([]) }));
 vi.mock("@/data/appointments", () => ({}));
 vi.mock("@/data/comments", () => ({}));
-import { createLeadAction, updateLeadAction } from "@/actions/leads";
-import { createLead, updateLeadDetails } from "@/data/leads";
+import { createLeadAction, updateLeadAction, checkDuplicateMobile } from "@/actions/leads";
+import { createLead, updateLeadDetails, findLeadsByMobile } from "@/data/leads";
+import { PATIENT_MOBILE_ERROR } from "@/lib/leads/mobile";
 const leadId="c2400000-0000-4000-8000-000000000011";
 beforeEach(() => { vi.clearAllMocks(); vi.mocked(createLead).mockResolvedValue({ id: leadId } as Awaited<ReturnType<typeof createLead>>); });
 const input = () => {
@@ -86,5 +87,27 @@ describe("validated patient identity actions", () => {
     const form = input(); form.set("mobile", "");
     expect(await createLeadAction(form)).toMatchObject({ ok: false });
     expect(createLead).not.toHaveBeenCalled();
+  });
+
+  it.each(["900000024", "90000000241", "900000002A", "+919000000024", "90000 00024", "९०००००००२४", "9000000024\n"])(
+    "rejects malformed patient contact %j before writing or checking duplicates", async (mobile) => {
+      const form = input(); form.set("mobile", mobile);
+      expect(await createLeadAction(form)).toEqual({ ok: false, error: PATIENT_MOBILE_ERROR });
+      form.delete("branch_id");
+      expect(await updateLeadAction(leadId, form)).toEqual({ ok: false, error: PATIENT_MOBILE_ERROR });
+      expect(await checkDuplicateMobile(mobile)).toEqual([]);
+      expect(createLead).not.toHaveBeenCalled();
+      expect(updateLeadDetails).not.toHaveBeenCalled();
+      expect(findLeadsByMobile).not.toHaveBeenCalled();
+    }
+  );
+
+  it("stores valid 10-digit numbers as text without removing leading zeroes", async () => {
+    const form = input(); form.set("mobile", "0900000024");
+    expect(await createLeadAction(form)).toMatchObject({ ok: true });
+    expect(createLead).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ mobile: "0900000024" }));
+    form.delete("branch_id");
+    expect(await updateLeadAction(leadId, form)).toMatchObject({ ok: true });
+    expect(updateLeadDetails).toHaveBeenCalledWith(expect.anything(), leadId, expect.objectContaining({ mobile: "0900000024" }));
   });
 });

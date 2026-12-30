@@ -41,6 +41,7 @@ import {
 import type { Json, Lead, LeadStatus } from "@/lib/database.types";
 import { patientNameTitleCase, type PatientTitle, type PatientGender } from "@/lib/patient-demographics";
 import { invoicePaymentTotals } from "@/lib/invoice-policy";
+import { isPatientMobile, PATIENT_MOBILE_ERROR } from "@/lib/leads/mobile";
 
 export type LeadWithRefs = Lead & {
   branch: { name: string; code: string } | null;
@@ -133,9 +134,8 @@ export const getLead = cache(
 
 /** Duplicate check for the new-lead form. */
 export async function findLeadsByMobile(ctx: AuthContext, mobile: string) {
-  const normalized = mobile.trim().slice(0, 32);
-  if (normalized.length < 7) return [];
-  const { data, error } = await scopedQuery(ctx).eq("mobile", normalized).limit(5);
+  if (!isPatientMobile(mobile)) return [];
+  const { data, error } = await scopedQuery(ctx).eq("mobile", mobile).limit(5);
   if (error) throw error;
   return data as LeadWithRefs[];
 }
@@ -159,6 +159,7 @@ export async function createLead(
   if (ctx.role === "doctor") {
     throw new AuthorizationError("Doctors cannot create patient records");
   }
+  if (!isPatientMobile(input.mobile)) throw new ValidationError(PATIENT_MOBILE_ERROR);
   const branchId = assertUuid(input.branch_id, "Branch");
   assertBranchAccess(ctx, branchId);
   await Promise.all([
@@ -203,6 +204,9 @@ export async function updateLeadDetails(
   }
 ) {
   const leadId = assertUuid(id, "Patient");
+  if (input.mobile !== undefined && !isPatientMobile(input.mobile)) {
+    throw new ValidationError(PATIENT_MOBILE_ERROR);
+  }
   const lookup = await db
     .from("leads")
     .select("branch_id, assignee_id")

@@ -26,6 +26,7 @@ import {
 } from "@/components/clinical/tooth-assessment-history";
 import { MedicalHistorySummary } from "@/components/clinical/medical-history-summary";
 import { PatientIdentityFields } from "@/components/leads/patient-identity-fields";
+import { PatientMobileField } from "@/components/leads/patient-mobile-field";
 import { patientDisplayName } from "@/lib/patient-demographics";
 import { PrescriptionHistory } from "@/components/clinical/prescription-history";
 import { ClinicalAttachmentPanel } from "@/components/clinical/clinical-attachment-panel";
@@ -211,10 +212,7 @@ export default async function PatientDetailPage({
             <RowEditDialog title="Edit patient details" action={updateLeadAction.bind(null, lead.id)} contentClassName="sm:max-w-2xl">
               <div className="grid gap-3 sm:grid-cols-2">
                 <PatientIdentityFields initialName={lead.name} initialTitle={lead.title} initialGender={lead.gender} />
-                <div className="space-y-2">
-                  <Label htmlFor="edit-mobile">Mobile</Label>
-                  <Input id="edit-mobile" name="mobile" type="tel" inputMode="tel" autoComplete="tel" defaultValue={lead.mobile ?? ""} required={lead.mobile !== null} />
-                </div>
+                <PatientMobileField id="edit-mobile" existingMobile={lead.mobile} />
                 <div className="space-y-2">
                   <Label htmlFor="edit-email">Email (optional)</Label>
                   <Input

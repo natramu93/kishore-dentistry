@@ -11,6 +11,8 @@ import { Textarea } from "@/components/ui/textarea";
 import type { Branch, LeadSource } from "@/lib/database.types";
 import Link from "next/link";
 import { PatientIdentityFields } from "@/components/leads/patient-identity-fields";
+import { PatientMobileField } from "@/components/leads/patient-mobile-field";
+import { isPatientMobile } from "@/lib/leads/mobile";
 
 type TreatmentOption = { id: string; name: string; category: string; branch_id: string };
 
@@ -41,11 +43,11 @@ export function NewLeadForm({
   }, [dirty, pending]);
 
   async function onMobileBlur(e: React.FocusEvent<HTMLInputElement>) {
-    const mobile = e.target.value.trim();
+    const mobile = e.currentTarget.value;
     const requestId = duplicateRequest.current + 1;
     duplicateRequest.current = requestId;
 
-    if (mobile.length < 7) {
+    if (!isPatientMobile(mobile)) {
       setDupes([]);
       setCheckingDuplicates(false);
       return;
@@ -77,24 +79,13 @@ export function NewLeadForm({
         >
           <div className="grid gap-4 sm:grid-cols-2">
             <PatientIdentityFields />
-            <div className="space-y-2">
-              <Label htmlFor="mobile">Mobile *</Label>
-              <Input
-                id="mobile"
-                name="mobile"
-                type="tel"
-                inputMode="tel"
-                autoComplete="tel"
-                aria-describedby="mobile-duplicate-status"
-                required
-                onChange={() => {
-                  duplicateRequest.current += 1;
-                  setCheckingDuplicates(false);
-                  setDupes([]);
-                }}
-                onBlur={onMobileBlur}
-              />
-            </div>
+            <PatientMobileField id="mobile" statusId="mobile-duplicate-status" required
+              onChange={() => {
+                duplicateRequest.current += 1;
+                setCheckingDuplicates(false);
+                setDupes([]);
+              }}
+              onBlur={onMobileBlur} />
           </div>
 
           <div id="mobile-duplicate-status" role="status" aria-live="polite" aria-atomic="true">

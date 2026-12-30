@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getAuthContext } from "@/lib/auth/context";
 import { transitionPayloadSchemas } from "@/lib/leads/transitions";
+import { isPatientMobile, PATIENT_MOBILE_ERROR } from "@/lib/leads/mobile";
 import * as leads from "@/data/leads";
 import * as appointments from "@/data/appointments";
 import * as comments from "@/data/comments";
@@ -49,7 +50,7 @@ const leadSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(200).transform(patientNameTitleCase),
   title: z.enum(PATIENT_TITLES).optional().or(z.literal("")),
   gender: z.enum(PATIENT_GENDERS).optional().or(z.literal("")),
-  mobile: z.string().trim().min(7, "Valid mobile is required").max(32),
+  mobile: z.string({ error: PATIENT_MOBILE_ERROR }).refine(isPatientMobile, PATIENT_MOBILE_ERROR),
   email: z.string().trim().email().max(254).optional().or(z.literal("")),
   source_id: optionalUuidSchema,
   interest_id: optionalUuidSchema,
@@ -237,8 +238,7 @@ export async function deleteLeadAction(leadId: string): Promise<ActionResult> {
 
 export async function checkDuplicateMobile(mobile: string) {
   const ctx = await getAuthContext();
-  const parsed = z.string().trim().min(7).max(32).safeParse(mobile);
-  if (!parsed.success) return [];
+  if (!isPatientMobile(mobile)) return [];
   try {
     await assertActionRateLimit(ctx.userId, "lead:duplicate-check", {
       limit: 60,
@@ -247,7 +247,7 @@ export async function checkDuplicateMobile(mobile: string) {
   } catch {
     return [];
   }
-  const matches = await leads.findLeadsByMobile(ctx, parsed.data);
+  const matches = await leads.findLeadsByMobile(ctx, mobile);
   return matches.map((match) => ({
     id: match.id,
     name: patientDisplayName(match),
